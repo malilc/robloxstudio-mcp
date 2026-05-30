@@ -12,6 +12,7 @@ import BuildHandlers from "./handlers/BuildHandlers";
 import AssetHandlers from "./handlers/AssetHandlers";
 import CaptureHandlers from "./handlers/CaptureHandlers";
 import InputHandlers from "./handlers/InputHandlers";
+import AnimationHandlers from "./handlers/AnimationHandlers";
 import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../types";
 
 const instanceId = HttpService.GenerateGUID(false);
@@ -86,6 +87,13 @@ const routeMap: Record<string, Handler> = {
 
 	"/api/insert-asset": AssetHandlers.insertAsset,
 	"/api/preview-asset": AssetHandlers.previewAsset,
+
+	"/api/create-animation": AnimationHandlers.createAnimation,
+	"/api/list-animations": AnimationHandlers.listAnimations,
+	"/api/bind-animation": AnimationHandlers.bindAnimation,
+	"/api/validate-animation-rig": AnimationHandlers.validateAnimationRig,
+	"/api/preview-animation": AnimationHandlers.previewAnimation,
+	"/api/stop-animation-preview": AnimationHandlers.stopAnimationPreview,
 
 	"/api/capture-screenshot": CaptureHandlers.captureScreenshot,
 	"/api/simulate-mouse-input": InputHandlers.simulateMouseInput,
