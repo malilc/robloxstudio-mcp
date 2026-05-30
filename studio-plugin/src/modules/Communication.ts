@@ -13,6 +13,7 @@ import AssetHandlers from "./handlers/AssetHandlers";
 import CaptureHandlers from "./handlers/CaptureHandlers";
 import InputHandlers from "./handlers/InputHandlers";
 import AnimationHandlers from "./handlers/AnimationHandlers";
+import RigAnalysisHandlers from "./handlers/RigAnalysisHandlers";
 import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../types";
 
 const instanceId = HttpService.GenerateGUID(false);
@@ -99,6 +100,7 @@ const routeMap: Record<string, Handler> = {
 	"/api/list-animations": AnimationHandlers.listAnimations,
 	"/api/bind-animation": AnimationHandlers.bindAnimation,
 	"/api/validate-animation-rig": AnimationHandlers.validateAnimationRig,
+	"/api/analyze-animation-rig": RigAnalysisHandlers.analyzeAnimationRig,
 	"/api/preview-animation": AnimationHandlers.previewAnimation,
 	"/api/stop-animation-preview": AnimationHandlers.stopAnimationPreview,
 
@@ -136,6 +138,7 @@ const readOnlyRoutes = new Set<string>([
 	"/api/search-materials",
 	"/api/list-animations",
 	"/api/validate-animation-rig",
+	"/api/analyze-animation-rig",
 	"/api/preview-asset",
 	"/api/capture-screenshot",
 ]);
@@ -176,6 +179,7 @@ function getCapabilities(): string[] {
 		"core.read.v1",
 		"plugin.diagnostics.v1",
 		"animation.workflow.v1",
+		"rig.analysis.v1",
 	];
 	if (VARIANT === "main") {
 		caps.push("core.write.v1");

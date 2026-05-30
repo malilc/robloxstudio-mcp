@@ -8,6 +8,7 @@ const animationToolNames = [
   'list_animations',
   'bind_animation',
   'validate_animation_rig',
+  'analyze_animation_rig',
   'preview_animation',
   'stop_animation_preview',
 ];
@@ -22,8 +23,8 @@ function createToolsWithMockedBridge() {
 
 describe('animation tool definitions', () => {
   test('keeps documented tool counts in sync', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(72);
-    expect(getReadOnlyTools()).toHaveLength(34);
+    expect(TOOL_DEFINITIONS).toHaveLength(73);
+    expect(getReadOnlyTools()).toHaveLength(35);
   });
 
   test('registers the animation workflow tool set', () => {
@@ -35,13 +36,14 @@ describe('animation tool definitions', () => {
     }
   });
 
-  test('marks only list and validate animation tools as read-only', () => {
+  test('marks only list, validate, and analyze animation tools as read-only', () => {
     const categories = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool.category]));
 
     expect(categories.get('create_animation')).toBe('write');
     expect(categories.get('list_animations')).toBe('read');
     expect(categories.get('bind_animation')).toBe('write');
     expect(categories.get('validate_animation_rig')).toBe('read');
+    expect(categories.get('analyze_animation_rig')).toBe('read');
     expect(categories.get('preview_animation')).toBe('write');
     expect(categories.get('stop_animation_preview')).toBe('write');
   });
@@ -51,6 +53,7 @@ describe('animation tool definitions', () => {
 
     expect(readOnlyNames).toContain('list_animations');
     expect(readOnlyNames).toContain('validate_animation_rig');
+    expect(readOnlyNames).toContain('analyze_animation_rig');
     expect(readOnlyNames).not.toContain('create_animation');
     expect(readOnlyNames).not.toContain('bind_animation');
     expect(readOnlyNames).not.toContain('preview_animation');
@@ -134,6 +137,24 @@ describe('RobloxStudioTools animation methods', () => {
       rigPath: 'game.Workspace.Rig',
       animationPath: 'game.ReplicatedStorage.Wave',
     }, 'edit');
+  });
+
+  test('analyzeAnimationRig validates rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).analyzeAnimationRig('')))
+      .rejects.toThrow('rigPath is required for analyze_animation_rig');
+  });
+
+  test('analyzeAnimationRig forwards optional sequencePath', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).analyzeAnimationRig('game.Workspace.Rig', 'game.ReplicatedStorage.Sequence');
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/analyze-animation-rig', {
+      rigPath: 'game.Workspace.Rig',
+      sequencePath: 'game.ReplicatedStorage.Sequence',
+    }, 'edit', undefined);
   });
 
   test('previewAnimation validates animationPath and rigPath', async () => {

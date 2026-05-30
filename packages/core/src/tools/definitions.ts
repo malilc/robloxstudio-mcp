@@ -1290,6 +1290,25 @@ part(0,2,0,2,1,1,"b")`,
     }
   },
   {
+    name: 'analyze_animation_rig',
+    category: 'read',
+    description: 'Analyze a rig for animation compatibility, joint hierarchy, and optional KeyframeSequence pose matching.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rigPath: {
+          type: 'string',
+          description: 'Path to rig Model, Humanoid, AnimationController, or Animator'
+        },
+        sequencePath: {
+          type: 'string',
+          description: 'Optional KeyframeSequence path to compare against rig joints'
+        }
+      },
+      required: ['rigPath']
+    }
+  },
+  {
     name: 'preview_animation',
     category: 'write',
     description: 'Preview an Animation on a rig in edit mode or playtest mode. Edit mode is the default.',

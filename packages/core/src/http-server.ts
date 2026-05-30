@@ -91,6 +91,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   list_animations: (tools, body) => tools.listAnimations(body.rootPath, body.maxResults),
   bind_animation: (tools, body) => tools.bindAnimation(body.animationPath, body.rigPath, body.createAnimator),
   validate_animation_rig: (tools, body) => tools.validateAnimationRig(body.rigPath, body.animationPath),
+  analyze_animation_rig: (tools, body) => tools.analyzeAnimationRig(body.rigPath, body.sequencePath),
   preview_animation: (tools, body) => tools.previewAnimation(body.animationPath, body.rigPath, {
     mode: body.mode,
     duration: body.duration,
