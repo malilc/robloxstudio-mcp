@@ -713,9 +713,9 @@ export class RobloxStudioTools {
     const result = response && typeof response === 'object' && !Array.isArray(response)
       ? { ...response }
       : { response };
-    if (options?.waitForTargets === true) {
+    if (options?.waitForTargets === true && typeof result.error !== 'string') {
       const targets = ['server'];
-      if (numPlayers !== undefined && numPlayers > 0) {
+      if (mode === 'run' && numPlayers !== undefined && numPlayers > 0) {
         for (let i = 1; i <= Math.floor(numPlayers); i++) {
           targets.push(`client-${i}`);
         }

@@ -62,6 +62,34 @@ describe('playtest orchestration tools', () => {
       .rejects.toThrow(/Timed out waiting for playtest targets: server/);
   });
 
+  test('waitForPlaytestTargets resolves after delayed target registration', async () => {
+    const { bridge, tools } = createTools();
+    const waitPromise = (tools as any).waitForPlaytestTargets(['server'], 1);
+
+    setTimeout(() => {
+      bridge.registerInstance('server-1', 'server', { variant: 'main' });
+    }, 10);
+
+    const result = readToolJson(await waitPromise);
+
+    expect(result).toMatchObject({
+      success: true,
+      requestedTargets: ['server'],
+      count: 1,
+      timeout: 1,
+    });
+    expect(result.targets.map((target: any) => target.role)).toEqual(['server']);
+  });
+
+  test('startPlaytest returns start errors without waiting', async () => {
+    const { sendRequest, tools } = createTools();
+    sendRequest.mockResolvedValueOnce({ error: 'A test is already running' });
+
+    const result = readToolJson(await (tools as any).startPlaytest('run', 1, { waitForTargets: true, timeout: 0.01 }));
+
+    expect(result).toEqual({ error: 'A test is already running' });
+  });
+
   test('startPlaytest waits for expected server and clients', async () => {
     const { bridge, tools } = createTools();
     bridge.registerInstance('server-1', 'server', { variant: 'main' });
@@ -80,5 +108,23 @@ describe('playtest orchestration tools', () => {
       },
     });
     expect(result.wait.targets.map((target: any) => target.role).sort()).toEqual(['client-1', 'client-2', 'server']);
+  });
+
+  test('startPlaytest waits only for server in play mode', async () => {
+    const { bridge, tools } = createTools();
+    bridge.registerInstance('server-1', 'server', { variant: 'main' });
+
+    const result = readToolJson(await (tools as any).startPlaytest('play', 2, { waitForTargets: true, timeout: 1 }));
+
+    expect(result).toMatchObject({
+      success: true,
+      wait: {
+        success: true,
+        requestedTargets: ['server'],
+        count: 1,
+        timeout: 1,
+      },
+    });
+    expect(result.wait.targets.map((target: any) => target.role)).toEqual(['server']);
   });
 });
