@@ -10,14 +10,14 @@ describe('StudioHttpClient.request', () => {
     client = new StudioHttpClient(bridge);
   });
 
-  test('no plugin → throws "not connected" without queuing a request', async () => {
+  test('no plugin throws "not connected" without queuing a request', async () => {
     await expect(client.request('/api/test', {})).rejects.toThrow(
       /Studio plugin not connected/
     );
     expect(bridge.getPendingRequestCount()).toBe(0);
   });
 
-  test('stale plugin → throws "became unresponsive" without queuing', async () => {
+  test('stale plugin throws "became unresponsive" without queuing', async () => {
     bridge.registerInstance('e1', 'edit');
     const inst = bridge.getInstances()[0];
     const realNow = Date.now();
@@ -36,7 +36,7 @@ describe('StudioHttpClient.request', () => {
     }
   });
 
-  test('responsive plugin + resolved request → returns response', async () => {
+  test('responsive plugin + resolved request returns response', async () => {
     bridge.registerInstance('e1', 'edit');
 
     const promise = client.request('/api/test', { foo: 'bar' });
@@ -47,7 +47,7 @@ describe('StudioHttpClient.request', () => {
     await expect(promise).resolves.toEqual({ result: 42 });
   });
 
-  test('responsive plugin + Request timeout → throws "handler timed out"', async () => {
+  test('responsive plugin + Request timeout throws "handler timed out"', async () => {
     bridge.registerInstance('e1', 'edit');
     jest.spyOn(bridge, 'sendRequest').mockRejectedValue(new Error('Request timeout'));
 
@@ -56,7 +56,30 @@ describe('StudioHttpClient.request', () => {
     );
   });
 
-  test('responsive plugin + other error → re-throws unchanged', async () => {
+  test('unsupported capability fails before queueing request', async () => {
+    const bridge = new BridgeService();
+    bridge.registerInstance('legacy-1', 'edit');
+    const client = new StudioHttpClient(bridge);
+
+    await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support animation\.workflow\.v1/);
+    expect(bridge.getPendingRequestCount()).toBe(0);
+  });
+
+  test('unknown endpoint response is remapped to compatibility guidance', async () => {
+    const bridge = new BridgeService();
+    bridge.registerInstance('main-1', 'edit', {
+      variant: 'main',
+      protocolVersion: 1,
+      capabilities: ['animation.workflow.v1'],
+      routes: ['/api/create-animation'],
+    });
+    jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ error: 'Unknown endpoint: /api/create-animation' });
+    const client = new StudioHttpClient(bridge);
+
+    await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support route/);
+  });
+
+  test('responsive plugin + other error re-throws unchanged', async () => {
     bridge.registerInstance('e1', 'edit');
     jest.spyOn(bridge, 'sendRequest').mockRejectedValue(new Error('some other error'));
 

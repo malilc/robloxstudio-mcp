@@ -27,11 +27,12 @@ export function checkPluginHealth(
   const now = opts?.now ?? Date.now();
   const threshold = opts?.responsiveThresholdMs ?? RESPONSIVE_THRESHOLD_MS;
 
-  const instance = bridge.getInstances().find(i => i.role === role);
-  if (!instance) {
+  const instances = bridge.getInstances().filter(i => i.role === role);
+  if (instances.length === 0) {
     return { status: PluginStatus.NOT_CONNECTED };
   }
 
+  const instance = instances.find(i => now - i.lastActivity < threshold) ?? instances[0];
   const msSinceLastActivity = now - instance.lastActivity;
   if (msSinceLastActivity >= threshold) {
     return {

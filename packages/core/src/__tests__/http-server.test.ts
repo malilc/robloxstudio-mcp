@@ -108,6 +108,55 @@ describe('HTTP Server', () => {
         Date.now = originalDateNow;
       }
     });
+
+    test('/ready stores capability-aware plugin metadata', async () => {
+      await request(app).post('/ready').send({
+        instanceId: 'main-1',
+        role: 'edit',
+        pluginVersion: '2.7.1',
+        protocolVersion: 1,
+        buildHash: 'abc123',
+        variant: 'main',
+        capabilities: ['core.write.v1', 'animation.workflow.v1'],
+        routes: ['/api/create-animation'],
+        readOnly: false,
+      }).expect(200);
+
+      const health = await request(app).get('/health').expect(200);
+      expect(health.body.instances[0]).toMatchObject({
+        instanceId: 'main-1',
+        role: 'edit',
+        pluginVersion: '2.7.1',
+        protocolVersion: 1,
+        buildHash: 'abc123',
+        variant: 'main',
+        readOnly: false,
+      });
+      expect(health.body.instances[0].capabilities).toContain('animation.workflow.v1');
+      expect(health.body.instances[0].routes).toContain('/api/create-animation');
+    });
+
+    test('/health reports duplicate diagnostics', async () => {
+      await request(app).post('/ready').send({
+        instanceId: 'main-1',
+        role: 'edit',
+        variant: 'main',
+        protocolVersion: 1,
+        capabilities: ['core.write.v1'],
+      }).expect(200);
+      await request(app).post('/ready').send({
+        instanceId: 'main-2',
+        role: 'edit',
+        variant: 'main',
+        protocolVersion: 1,
+        capabilities: ['core.write.v1'],
+      }).expect(200);
+
+      const health = await request(app).get('/health').expect(200);
+      expect(health.body.warnings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'duplicate_plugin_instances' }),
+      ]));
+    });
   });
 
   describe('Polling Endpoint', () => {

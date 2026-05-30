@@ -13,10 +13,16 @@ interface PendingRequest {
   endpoint: string;
   data: any;
   target: string;
+  targetInstanceId?: string;
   timestamp: number;
   resolve: (value: any) => void;
   reject: (error: any) => void;
   timeoutId: ReturnType<typeof setTimeout>;
+}
+
+export interface DispatchSelection {
+  instance?: PluginInstance;
+  error?: string;
 }
 
 const STALE_INSTANCE_MS = 30000;
@@ -81,6 +87,30 @@ export class BridgeService {
     return this.pendingRequests.size;
   }
 
+  selectInstanceForRequest(target: string, requiredCapabilities: string[] = []): DispatchSelection {
+    const candidates = this.getInstances().filter(i => i.role === target);
+    if (candidates.length === 0) return { error: `No connected plugin target: ${target}` };
+
+    const responsive = candidates.filter(i => Date.now() - i.lastActivity < 5000);
+    if (responsive.length === 0) return { error: `Studio plugin target "${target}" became unresponsive` };
+
+    const capable = requiredCapabilities.length === 0
+      ? responsive
+      : responsive.filter(i => requiredCapabilities.every(cap => (i.capabilities ?? []).includes(cap)));
+
+    if (capable.length === 0) {
+      return { error: `Studio plugin target "${target}" does not support ${requiredCapabilities.join(', ')}` };
+    }
+
+    const main = capable.filter(i => (i.variant ?? 'legacy') === 'main' && i.readOnly !== true);
+    const selectedPool = main.length > 0 ? main : capable;
+    if (selectedPool.length > 1 && requiredCapabilities.some(cap => cap.includes('write') || cap.includes('animation') || cap.includes('playtest'))) {
+      return { error: `Multiple capable plugin instances are connected for target "${target}". Disable duplicate plugins and reconnect.` };
+    }
+
+    return { instance: selectedPool[0] };
+  }
+
   updateInstanceActivity(instanceId: string) {
     const inst = this.instances.get(instanceId);
     if (inst) {
@@ -97,7 +127,7 @@ export class BridgeService {
     }
   }
 
-  async sendRequest(endpoint: string, data: any, target = 'edit'): Promise<any> {
+  async sendRequest(endpoint: string, data: any, target = 'edit', targetInstanceId?: string): Promise<any> {
     const requestId = uuidv4();
 
     return new Promise((resolve, reject) => {
@@ -114,6 +144,7 @@ export class BridgeService {
         endpoint,
         data,
         target,
+        targetInstanceId,
         timestamp: Date.now(),
         resolve,
         reject,
@@ -124,12 +155,16 @@ export class BridgeService {
     });
   }
 
-  getPendingRequest(callerRole = 'edit'): { requestId: string; request: { endpoint: string; data: any } } | null {
+  getPendingRequest(callerRole = 'edit', callerInstanceId?: string): { requestId: string; request: { endpoint: string; data: any } } | null {
 
     let oldestRequest: PendingRequest | null = null;
 
     for (const request of this.pendingRequests.values()) {
-      if (request.target !== callerRole) continue;
+      if (request.targetInstanceId !== undefined) {
+        if (request.targetInstanceId !== callerInstanceId) continue;
+      } else if (request.target !== callerRole) {
+        continue;
+      }
       if (!oldestRequest || request.timestamp < oldestRequest.timestamp) {
         oldestRequest = request;
       }

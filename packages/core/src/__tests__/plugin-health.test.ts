@@ -59,6 +59,19 @@ describe('checkPluginHealth', () => {
     expect(result.status).toBe(PluginStatus.STALE);
   });
 
+  test('stale duplicate before responsive role still reports RESPONSIVE', () => {
+    bridge.registerInstance('stale-1', 'edit');
+    bridge.registerInstance('main-1', 'edit');
+    const baseNow = Date.now();
+    const stale = bridge.getInstances().find(i => i.instanceId === 'stale-1')!;
+    stale.lastActivity = baseNow - 10000;
+
+    const result = checkPluginHealth(bridge, 'edit', { now: baseNow });
+
+    expect(result.status).toBe(PluginStatus.RESPONSIVE);
+    expect(result.instance?.instanceId).toBe('main-1');
+  });
+
   test('responsiveThresholdMs override changes boundary', () => {
     bridge.registerInstance('e1', 'edit');
     const inst = bridge.getInstances().find(i => i.role === 'edit')!;

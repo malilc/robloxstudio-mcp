@@ -12,6 +12,7 @@ import {
 import { RobloxStudioTools } from './tools/index.js';
 import { BridgeService } from './bridge-service.js';
 import { hasAnyResponsivePlugin } from './plugin-health.js';
+import { diagnosePluginInstances, normalizeReadyPayload } from './plugin-capabilities.js';
 import type { ToolDefinition } from './tools/definitions.js';
 import { REMOVED_TOOLS } from './removed-tools.js';
 
@@ -175,18 +176,16 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
 
   app.get('/health', (req, res) => {
     const instances = bridge.getInstances();
+    const warnings = diagnosePluginInstances(instances);
     res.json({
       status: 'ok',
       service: 'robloxstudio-mcp',
       version: serverConfig?.version,
       pluginConnected: isPluginConnected(),
       instanceCount: instances.length,
-      instances: instances.map(i => ({
-        instanceId: i.instanceId,
-        role: i.role,
-        lastActivity: i.lastActivity,
-        connectedAt: i.connectedAt,
-      })),
+      instances,
+      warnings,
+      diagnostics: warnings,
       mcpServerActive: isMCPServerActive(),
       uptime: mcpServerActive ? Date.now() - mcpServerStartTime : 0,
       pendingRequests: bridge.getPendingRequestCount(),
@@ -197,15 +196,22 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
 
 
   app.post('/ready', (req, res) => {
-    const { instanceId, role } = req.body;
-
-    if (instanceId && role) {
-      const assignedRole = bridge.registerInstance(instanceId, role);
-      res.json({ success: true, assignedRole });
-    } else {
-      bridge.registerInstance('legacy', 'edit');
-      res.json({ success: true, assignedRole: 'edit' });
-    }
+    const payload = normalizeReadyPayload(req.body, serverConfig?.version ?? '0.0.0');
+    const assignedRole = bridge.registerInstance(payload.instanceId, payload.requestedRole, {
+      variant: payload.variant,
+      pluginVersion: payload.pluginVersion,
+      protocolVersion: payload.protocolVersion,
+      buildHash: payload.buildHash,
+      capabilities: payload.capabilities,
+      routes: payload.routes,
+      readOnly: payload.readOnly,
+    });
+    res.json({
+      success: true,
+      assignedRole,
+      serverVersion: serverConfig?.version,
+      diagnostics: diagnosePluginInstances(bridge.getInstances()),
+    });
   });
 
 
@@ -224,10 +230,13 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
 
   app.get('/status', (req, res) => {
     const instances = bridge.getInstances();
+    const warnings = diagnosePluginInstances(instances);
     res.json({
       pluginConnected: isPluginConnected(),
       instanceCount: instances.length,
-      instances: instances.map(i => ({ instanceId: i.instanceId, role: i.role })),
+      instances,
+      warnings,
+      diagnostics: warnings,
       mcpServerActive: isMCPServerActive(),
       lastMCPActivity,
       uptime: mcpServerActive ? Date.now() - mcpServerStartTime : 0
@@ -236,7 +245,9 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
 
 
   app.get('/instances', (req, res) => {
-    res.json({ instances: bridge.getInstances() });
+    const instances = bridge.getInstances();
+    const warnings = diagnosePluginInstances(instances);
+    res.json({ instances, warnings, diagnostics: warnings });
   });
 
 
@@ -265,7 +276,7 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
       return;
     }
 
-    const pendingRequest = bridge.getPendingRequest(callerRole);
+    const pendingRequest = bridge.getPendingRequest(callerRole, instanceId);
     if (pendingRequest) {
       res.json({
         request: pendingRequest.request,

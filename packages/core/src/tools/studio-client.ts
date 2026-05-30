@@ -1,5 +1,6 @@
 import { BridgeService } from '../bridge-service.js';
 import { checkPluginHealth, PluginStatus } from '../plugin-health.js';
+import { requiredCapabilitiesForEndpoint } from '../plugin-capabilities.js';
 
 export class StudioHttpClient {
   private bridge: BridgeService;
@@ -24,8 +25,21 @@ export class StudioHttpClient {
       }
     }
 
+    const required = requiredCapabilitiesForEndpoint(endpoint);
+    const selection = this.bridge.isLocal()
+      ? this.bridge.selectInstanceForRequest(target, required)
+      : {};
+    if (selection.error) throw new Error(selection.error);
+
     try {
-      return await this.bridge.sendRequest(endpoint, data, target);
+      const targetInstanceId = required.length > 0 ? selection.instance?.instanceId : undefined;
+      const response = targetInstanceId
+        ? await this.bridge.sendRequest(endpoint, data, target, targetInstanceId)
+        : await this.bridge.sendRequest(endpoint, data, target);
+      if (response && typeof response.error === 'string' && response.error.startsWith('Unknown endpoint:')) {
+        throw new Error(`Studio plugin target "${target}" does not support route "${endpoint}". Restart Studio and install the latest MCP plugin artifact.`);
+      }
+      return response;
     } catch (error) {
       if (error instanceof Error && /^(Proxy r|R)equest timeout$/.test(error.message)) {
         throw new Error(
