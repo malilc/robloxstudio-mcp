@@ -69,6 +69,30 @@ describe('plugin capability contract', () => {
     expect(requiredCapabilitiesForEndpoint('/api/get-playtest-targets')).toEqual([]);
   });
 
+  test('write tool endpoints require core write capability', () => {
+    expect(requiredCapabilitiesForEndpoint('/api/create-object')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/start-playtest')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/stop-playtest')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/wait-for-playtest-targets')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/file-tree')).not.toContain(CAPABILITIES.CORE_WRITE);
+  });
+
+  test('animation workflow write endpoints require workflow and core write capabilities', () => {
+    for (const endpoint of ['/api/create-animation', '/api/bind-animation', '/api/preview-animation', '/api/stop-animation-preview']) {
+      expect(requiredCapabilitiesForEndpoint(endpoint)).toEqual(expect.arrayContaining([
+        CAPABILITIES.ANIMATION_WORKFLOW,
+        CAPABILITIES.CORE_WRITE,
+      ]));
+    }
+  });
+
+  test('animation workflow read endpoints do not require core write capability', () => {
+    const capabilities = requiredCapabilitiesForEndpoint('/api/list-animations');
+
+    expect(capabilities).toContain(CAPABILITIES.ANIMATION_WORKFLOW);
+    expect(capabilities).not.toContain(CAPABILITIES.CORE_WRITE);
+  });
+
   test('read animation authoring endpoints do not require core write capability', () => {
     for (const endpoint of ['/api/get-keyframe-sequence', '/api/export-animation-sequence']) {
       const capabilities = requiredCapabilitiesForEndpoint(endpoint);
@@ -79,7 +103,7 @@ describe('plugin capability contract', () => {
   });
 
   test('write animation authoring endpoints require authoring and core write capabilities', () => {
-    for (const endpoint of ['/api/create-keyframe-sequence', '/api/set-keyframe-sequence']) {
+    for (const endpoint of ['/api/create-keyframe-sequence', '/api/set-keyframe-sequence', '/api/import-animation-sequence']) {
       const capabilities = requiredCapabilitiesForEndpoint(endpoint);
 
       expect(capabilities).toEqual(expect.arrayContaining([

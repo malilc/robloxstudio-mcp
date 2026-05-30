@@ -312,7 +312,7 @@ describe('HTTP Server', () => {
         })
         .expect(500);
 
-      expect(response.body.error).toMatch(/does not support animation\.workflow\.v1/);
+      expect(response.body.error).toMatch(/does not support .*animation\.workflow\.v1/);
       expect(sendSpy).not.toHaveBeenCalled();
       expect(bridge.getPendingRequestCount()).toBe(0);
     });
@@ -321,7 +321,7 @@ describe('HTTP Server', () => {
       bridge.registerInstance('main-1', 'edit', {
         variant: 'main',
         protocolVersion: 1,
-        capabilities: ['animation.workflow.v1'],
+        capabilities: ['core.write.v1', 'animation.workflow.v1'],
         routes: ['/api/create-animation'],
       });
       app.setMCPServerActive(true);
@@ -356,6 +356,31 @@ describe('HTTP Server', () => {
         status: 200,
         body: { response: { result: 'ok' } },
       });
+    });
+
+    test('/proxy rejects animation workflow write without core write before queueing request', async () => {
+      bridge.registerInstance('inspector-1', 'edit', {
+        variant: 'inspector',
+        protocolVersion: 1,
+        capabilities: ['animation.workflow.v1'],
+        routes: ['/api/create-animation'],
+        readOnly: true,
+      });
+      const sendSpy = jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ result: 'unexpected' });
+
+      const response = await request(app)
+        .post('/proxy')
+        .send({
+          endpoint: '/api/create-animation',
+          data: { parentPath: 'game.Workspace' },
+          target: 'edit',
+          proxyInstanceId: 'proxy-1',
+        })
+        .expect(500);
+
+      expect(response.body.error).toMatch(/does not support core\.write\.v1/);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(bridge.getPendingRequestCount()).toBe(0);
     });
   });
 

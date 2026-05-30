@@ -81,7 +81,7 @@ describe('StudioHttpClient.request', () => {
     bridge.registerInstance('legacy-1', 'edit');
     const client = new StudioHttpClient(bridge);
 
-    await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support animation\.workflow\.v1/);
+    await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support .*animation\.workflow\.v1/);
     expect(bridge.getPendingRequestCount()).toBe(0);
   });
 
@@ -90,13 +90,34 @@ describe('StudioHttpClient.request', () => {
     bridge.registerInstance('main-1', 'edit', {
       variant: 'main',
       protocolVersion: 1,
-      capabilities: ['animation.workflow.v1'],
+      capabilities: ['core.write.v1', 'animation.workflow.v1'],
       routes: ['/api/create-animation'],
     });
     jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ error: 'Unknown endpoint: /api/create-animation' });
     const client = new StudioHttpClient(bridge);
 
     await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support route/);
+  });
+
+  test('duplicate capable main plugins fail write requests before queueing', async () => {
+    bridge.registerInstance('main-1', 'edit', {
+      variant: 'main',
+      protocolVersion: 1,
+      capabilities: ['core.write.v1'],
+      routes: ['/api/create-object'],
+      readOnly: false,
+    });
+    bridge.registerInstance('main-2', 'edit', {
+      variant: 'main',
+      protocolVersion: 1,
+      capabilities: ['core.write.v1'],
+      routes: ['/api/create-object'],
+      readOnly: false,
+    });
+
+    await expect(client.request('/api/create-object', { className: 'Part', parent: 'game.Workspace' }, 'edit'))
+      .rejects.toThrow(/Multiple capable plugin instances/);
+    expect(bridge.getPendingRequestCount()).toBe(0);
   });
 
   test('responsive plugin + other error re-throws unchanged', async () => {
