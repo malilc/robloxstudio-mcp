@@ -1,0 +1,201 @@
+import { BridgeService } from '../bridge-service.js';
+import { resolveToolHandler } from '../http-server.js';
+import { getReadOnlyTools, TOOL_DEFINITIONS } from '../tools/definitions.js';
+import { RobloxStudioTools } from '../tools/index.js';
+
+const animationToolNames = [
+  'create_animation',
+  'list_animations',
+  'bind_animation',
+  'validate_animation_rig',
+  'preview_animation',
+  'stop_animation_preview',
+];
+
+function createToolsWithMockedBridge() {
+  const bridge = new BridgeService();
+  (bridge as any).isLocal = () => false;
+  const sendRequest = jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ success: true });
+  const tools = new RobloxStudioTools(bridge);
+  return { bridge, sendRequest, tools };
+}
+
+describe('animation tool definitions', () => {
+  test('registers the animation workflow tool set', () => {
+    const byName = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool]));
+
+    for (const toolName of animationToolNames) {
+      expect(byName.has(toolName)).toBe(true);
+      expect(byName.get(toolName)?.inputSchema).toMatchObject({ type: 'object' });
+    }
+  });
+
+  test('marks only list and validate animation tools as read-only', () => {
+    const categories = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool.category]));
+
+    expect(categories.get('create_animation')).toBe('write');
+    expect(categories.get('list_animations')).toBe('read');
+    expect(categories.get('bind_animation')).toBe('write');
+    expect(categories.get('validate_animation_rig')).toBe('read');
+    expect(categories.get('preview_animation')).toBe('write');
+    expect(categories.get('stop_animation_preview')).toBe('write');
+  });
+
+  test('read-only tool list includes only non-mutating animation tools', () => {
+    const readOnlyNames = getReadOnlyTools().map(tool => tool.name);
+
+    expect(readOnlyNames).toContain('list_animations');
+    expect(readOnlyNames).toContain('validate_animation_rig');
+    expect(readOnlyNames).not.toContain('create_animation');
+    expect(readOnlyNames).not.toContain('bind_animation');
+    expect(readOnlyNames).not.toContain('preview_animation');
+    expect(readOnlyNames).not.toContain('stop_animation_preview');
+  });
+});
+
+describe('animation tool routing', () => {
+  test('resolves handlers for every animation tool', () => {
+    for (const toolName of animationToolNames) {
+      expect(typeof resolveToolHandler(toolName)).toBe('function');
+    }
+  });
+});
+
+describe('RobloxStudioTools animation methods', () => {
+  test('createAnimation validates parentPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).createAnimation('')))
+      .rejects.toThrow('parentPath is required for create_animation');
+  });
+
+  test('createAnimation forwards to the Studio plugin endpoint', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).createAnimation('game.ReplicatedStorage', 'Wave', 123);
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/create-animation', {
+      parentPath: 'game.ReplicatedStorage',
+      name: 'Wave',
+      animationId: 123,
+    }, 'edit');
+  });
+
+  test('listAnimations forwards root path and result limit', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).listAnimations('game.Workspace', 25);
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/list-animations', {
+      rootPath: 'game.Workspace',
+      maxResults: 25,
+    }, 'edit');
+  });
+
+  test('bindAnimation validates animationPath and rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).bindAnimation('', 'game.Workspace.Rig')))
+      .rejects.toThrow('animationPath and rigPath are required for bind_animation');
+    await expect(Promise.resolve().then(() => (tools as any).bindAnimation('game.ReplicatedStorage.Wave', '')))
+      .rejects.toThrow('animationPath and rigPath are required for bind_animation');
+  });
+
+  test('bindAnimation forwards createAnimator option', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).bindAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', false);
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/bind-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      createAnimator: false,
+    }, 'edit');
+  });
+
+  test('validateAnimationRig validates rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).validateAnimationRig('')))
+      .rejects.toThrow('rigPath is required for validate_animation_rig');
+  });
+
+  test('validateAnimationRig forwards optional animationPath', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).validateAnimationRig('game.Workspace.Rig', 'game.ReplicatedStorage.Wave');
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/validate-animation-rig', {
+      rigPath: 'game.Workspace.Rig',
+      animationPath: 'game.ReplicatedStorage.Wave',
+    }, 'edit');
+  });
+
+  test('previewAnimation validates animationPath and rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).previewAnimation('', 'game.Workspace.Rig')))
+      .rejects.toThrow('animationPath and rigPath are required for preview_animation');
+    await expect(Promise.resolve().then(() => (tools as any).previewAnimation('game.ReplicatedStorage.Wave', '')))
+      .rejects.toThrow('animationPath and rigPath are required for preview_animation');
+  });
+
+  test('previewAnimation defaults to edit mode and edit target', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      duration: 3,
+      speed: 1.5,
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      mode: 'edit',
+      duration: 3,
+      speed: 1.5,
+    }, 'edit');
+  });
+
+  test('previewAnimation routes playtest mode to requested target', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      mode: 'playtest',
+      target: 'client-1',
+      looped: true,
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      mode: 'playtest',
+      looped: true,
+    }, 'client-1');
+  });
+
+  test('previewAnimation defaults playtest target to server', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      mode: 'playtest',
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      mode: 'playtest',
+    }, 'server');
+  });
+
+  test('stopAnimationPreview forwards previewId and fadeTime', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).stopAnimationPreview('preview-1', 0.2);
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/stop-animation-preview', {
+      previewId: 'preview-1',
+      fadeTime: 0.2,
+    }, 'edit');
+  });
+});
