@@ -117,6 +117,8 @@ function cleanupStopListener() {
 function startPlaytest(requestData: Record<string, unknown>) {
 	const mode = requestData.mode as string | undefined;
 	const numPlayers = requestData.numPlayers as number | undefined;
+	const waitForTargets = requestData.waitForTargets as boolean | undefined;
+	const timeout = requestData.timeout as number | undefined;
 
 	if (mode !== "play" && mode !== "run") {
 		return { error: 'mode must be "play" or "run"' };
@@ -185,7 +187,7 @@ function startPlaytest(requestData: Record<string, unknown>) {
 	const msg = numPlayers !== undefined
 		? `Playtest started in ${mode} mode with ${numPlayers} player(s)`
 		: `Playtest started in ${mode} mode`;
-	return { success: true, message: msg };
+	return { success: true, message: msg, waitForTargets, timeout };
 }
 
 function waitForPlaytestTargets(requestData: Record<string, unknown>) {

@@ -1,5 +1,5 @@
 import { StudioHttpClient } from './studio-client.js';
-import { BridgeService } from '../bridge-service.js';
+import { BridgeService, type PluginInstance } from '../bridge-service.js';
 import { runBuildExecutor } from './build-executor.js';
 import { OpenCloudClient } from '../opencloud-client.js';
 import { RobloxCookieClient } from '../roblox-cookie-client.js';
@@ -47,6 +47,22 @@ function assertPlaytestTargets(targets: string[]) {
       throw new Error('playtest targets must be server or client-<number>');
     }
   }
+}
+
+function delay(ms: number) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+const PLAYTEST_TARGET_RESPONSIVE_MS = 5000;
+
+interface PlaytestTargetWaitResult {
+  success: true;
+  requestedTargets: string[];
+  targets: PluginInstance[];
+  count: number;
+  timeout: number;
+  elapsedMs: number;
+  elapsedSeconds: number;
 }
 
 export class RobloxStudioTools {
@@ -694,14 +710,65 @@ export class RobloxStudioTools {
       data.timeout = options.timeout;
     }
     const response = await this.client.request('/api/start-playtest', data);
+    const result = response && typeof response === 'object' && !Array.isArray(response)
+      ? { ...response }
+      : { response };
+    if (options?.waitForTargets === true) {
+      const targets = ['server'];
+      if (numPlayers !== undefined && numPlayers > 0) {
+        for (let i = 1; i <= Math.floor(numPlayers); i++) {
+          targets.push(`client-${i}`);
+        }
+      }
+      result.wait = await this.waitForPlaytestTargetsInRegistry(targets, options.timeout);
+    }
     return {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(response)
+          text: JSON.stringify(result)
         }
       ]
     };
+  }
+
+  private getResponsivePlaytestTargets(targets: string[]) {
+    const requested = new Set(targets);
+    const now = Date.now();
+    return this.bridge.getInstances().filter(instance =>
+      requested.has(instance.role) && now - instance.lastActivity < PLAYTEST_TARGET_RESPONSIVE_MS
+    );
+  }
+
+  private async waitForPlaytestTargetsInRegistry(targets: string[], timeout?: number): Promise<PlaytestTargetWaitResult> {
+    const timeoutSeconds = typeof timeout === 'number' && Number.isFinite(timeout) ? timeout : 20;
+    const timeoutMs = Math.max(0, timeoutSeconds * 1000);
+    const start = Date.now();
+
+    while (true) {
+      const connectedTargets = this.getResponsivePlaytestTargets(targets);
+      const connectedRoles = new Set(connectedTargets.map(instance => instance.role));
+      const missingTargets = targets.filter(target => !connectedRoles.has(target));
+      const elapsedMs = Date.now() - start;
+
+      if (missingTargets.length === 0) {
+        return {
+          success: true,
+          requestedTargets: targets,
+          targets: connectedTargets,
+          count: connectedTargets.length,
+          timeout: timeoutSeconds,
+          elapsedMs,
+          elapsedSeconds: elapsedMs / 1000,
+        };
+      }
+
+      if (elapsedMs >= timeoutMs) {
+        throw new Error(`Timed out waiting for playtest targets: ${missingTargets.join(', ')}`);
+      }
+
+      await delay(Math.min(50, timeoutMs - elapsedMs));
+    }
   }
 
   async waitForPlaytestTargets(targets: string[], timeout?: number) {
@@ -709,7 +776,7 @@ export class RobloxStudioTools {
       throw new Error('targets are required for wait_for_playtest_targets');
     }
     assertPlaytestTargets(targets);
-    const response = await this.client.request('/api/wait-for-playtest-targets', { targets, timeout });
+    const response = await this.waitForPlaytestTargetsInRegistry(targets, timeout);
     return {
       content: [
         {

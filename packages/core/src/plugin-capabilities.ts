@@ -59,7 +59,6 @@ const ENDPOINT_CAPABILITIES: Record<string, readonly string[]> = {
   '/api/create-animation-template': [CAPABILITIES.ANIMATION_AUTHORING],
   '/api/bake-keyframe-sequence-to-animation': [CAPABILITIES.ANIMATION_AUTHORING],
   '/api/wait-for-playtest-targets': [CAPABILITIES.PLAYTEST_ORCHESTRATION],
-  '/api/get-playtest-targets': [CAPABILITIES.PLAYTEST_ORCHESTRATION],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

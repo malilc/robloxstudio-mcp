@@ -66,6 +66,7 @@ describe('plugin capability contract', () => {
     expect(requiredCapabilitiesForEndpoint('/api/create-animation')).toContain(CAPABILITIES.ANIMATION_WORKFLOW);
     expect(requiredCapabilitiesForEndpoint('/api/create-keyframe-sequence')).toContain(CAPABILITIES.ANIMATION_AUTHORING);
     expect(requiredCapabilitiesForEndpoint('/api/wait-for-playtest-targets')).toContain(CAPABILITIES.PLAYTEST_ORCHESTRATION);
+    expect(requiredCapabilitiesForEndpoint('/api/get-playtest-targets')).toEqual([]);
   });
 
   test('returns copies of endpoint capability requirements', () => {
