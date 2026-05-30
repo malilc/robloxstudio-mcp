@@ -1,5 +1,18 @@
 /// <reference types="@rbxts/types/plugin" />
 
+export interface PluginDiagnostic {
+	code: string;
+	severity: "info" | "warning" | "error";
+	message: string;
+	instanceIds?: string[];
+}
+
+export interface ServerConnectionInfo {
+	serverVersion?: string;
+	assignedRole?: string;
+	diagnostics: PluginDiagnostic[];
+}
+
 export interface Connection {
 	port: number;
 	serverUrl: string;
@@ -17,6 +30,7 @@ export interface Connection {
 	mcpWaitStartTime?: number;
 	isPolling: boolean;
 	heartbeatConnection?: RBXScriptConnection;
+	serverInfo?: ServerConnectionInfo;
 }
 
 export interface RequestData {
@@ -36,7 +50,9 @@ export interface PollResponse {
 
 export interface ReadyResponse {
 	success: boolean;
+	serverVersion?: string;
 	assignedRole?: string;
+	diagnostics?: PluginDiagnostic[];
 }
 
 declare global {

@@ -21,6 +21,8 @@ interface UIElements {
 	step3Dot: Frame;
 	step3Label: TextLabel;
 	troubleshootLabel: TextLabel;
+	diagnosticsLabel: TextLabel;
+	copyDiagnosticsButton: TextButton;
 	updateBanner: Frame;
 	updateBannerText: TextLabel;
 	tabBar: Frame;
@@ -219,6 +221,18 @@ function updateTabLabel(connIndex: number) {
 	if (conn && tb && tb.label) {
 		tb.label.Text = tostring(conn.port);
 	}
+}
+
+function formatDiagnostics(conn: Connection): string {
+	const info = conn.serverInfo;
+	if (!info) return "";
+	const assigned = info?.assignedRole ?? "?";
+	const serverVersion = info?.serverVersion ?? "?";
+	const lines = [`role: ${assigned}`, `server: ${serverVersion}`, `plugin: ${State.CURRENT_VERSION}`];
+	for (const diagnostic of info?.diagnostics ?? []) {
+		lines.push(`${diagnostic.severity}: ${diagnostic.message}`);
+	}
+	return lines.join("\n");
 }
 
 function init(pluginRef: Plugin) {
@@ -539,6 +553,32 @@ function init(pluginRef: Plugin) {
 	troubleshootLabel.LayoutOrder = 4;
 	troubleshootLabel.Parent = card;
 
+	const diagnosticsLabel = new Instance("TextLabel");
+	diagnosticsLabel.Size = new UDim2(1, 0, 0, 0);
+	diagnosticsLabel.AutomaticSize = Enum.AutomaticSize.Y;
+	diagnosticsLabel.BackgroundTransparency = 1;
+	diagnosticsLabel.TextWrapped = true;
+	diagnosticsLabel.Visible = false;
+	diagnosticsLabel.Text = "";
+	diagnosticsLabel.TextColor3 = C.yellow;
+	diagnosticsLabel.TextSize = 9;
+	diagnosticsLabel.Font = Enum.Font.GothamMedium;
+	diagnosticsLabel.TextXAlignment = Enum.TextXAlignment.Left;
+	diagnosticsLabel.LayoutOrder = 5;
+	diagnosticsLabel.Parent = card;
+
+	const copyDiagnosticsButton = new Instance("TextButton");
+	copyDiagnosticsButton.Size = new UDim2(1, 0, 0, 24);
+	copyDiagnosticsButton.BackgroundColor3 = C.surface;
+	copyDiagnosticsButton.BorderSizePixel = 0;
+	copyDiagnosticsButton.Text = "Copy Diagnostics";
+	copyDiagnosticsButton.TextColor3 = C.label;
+	copyDiagnosticsButton.TextSize = 10;
+	copyDiagnosticsButton.Font = Enum.Font.GothamBold;
+	copyDiagnosticsButton.Visible = false;
+	copyDiagnosticsButton.LayoutOrder = 6;
+	copyDiagnosticsButton.Parent = card;
+
 	const connectButton = new Instance("TextButton");
 	connectButton.Size = new UDim2(1, 0, 0, 28);
 	connectButton.BackgroundColor3 = C.surface;
@@ -548,7 +588,7 @@ function init(pluginRef: Plugin) {
 	connectButton.TextColor3 = C.white;
 	connectButton.TextSize = 11;
 	connectButton.Font = Enum.Font.GothamBold;
-	connectButton.LayoutOrder = 5;
+	connectButton.LayoutOrder = 7;
 	connectButton.Parent = card;
 
 	const connectCorner = new Instance("UICorner");
@@ -587,7 +627,7 @@ function init(pluginRef: Plugin) {
 		screenGui, mainFrame, contentFrame, statusLabel, detailStatusLabel,
 		statusIndicator, statusPulse, statusText, connectButton, connectStroke,
 		urlInput, step1Dot, step1Label, step2Dot, step2Label, step3Dot, step3Label,
-		troubleshootLabel, updateBanner, updateBannerText, tabBar,
+		troubleshootLabel, diagnosticsLabel, copyDiagnosticsButton, updateBanner, updateBannerText, tabBar,
 	};
 
 	refreshTabBar();
@@ -597,6 +637,10 @@ function updateUIState() {
 	const conn = State.getActiveConnection();
 	if (!conn) return;
 	const el = elements;
+	const diagnosticsText = formatDiagnostics(conn);
+	el.diagnosticsLabel.Visible = diagnosticsText !== "";
+	el.diagnosticsLabel.Text = diagnosticsText;
+	el.copyDiagnosticsButton.Visible = diagnosticsText !== "";
 
 	if (!conn.isActive) {
 		el.statusLabel.Text = "Disconnected";

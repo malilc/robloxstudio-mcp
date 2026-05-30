@@ -1,6 +1,7 @@
 import State from "../modules/State";
 import UI from "../modules/UI";
 import Communication from "../modules/Communication";
+import { HttpService } from "@rbxts/services";
 
 
 UI.init(plugin);
@@ -20,6 +21,16 @@ elements.connectButton.Activated.Connect(() => {
 	}
 });
 
+elements.copyDiagnosticsButton.Activated.Connect(() => {
+	const conn = State.getActiveConnection();
+	if (!conn) return;
+	const diagnostics = {
+		serverUrl: conn.serverUrl,
+		serverInfo: conn.serverInfo,
+		pluginVersion: State.CURRENT_VERSION,
+	};
+	print(`[MCP diagnostics] ${HttpService.JSONEncode(diagnostics)}`);
+});
 
 button.Click.Connect(() => {
 	elements.screenGui.Enabled = !elements.screenGui.Enabled;

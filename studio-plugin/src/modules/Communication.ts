@@ -18,6 +18,12 @@ import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../type
 const instanceId = HttpService.GenerateGUID(false);
 let assignedRole: string | undefined;
 
+const PLUGIN_VERSION = "__VERSION__";
+const BUILD_HASH = "__BUILD_HASH__";
+const PLUGIN_VARIANT = "__PLUGIN_VARIANT__" as string;
+const VARIANT = PLUGIN_VARIANT === "inspector" ? "inspector" : "main";
+const PROTOCOL_VERSION = 1;
+
 function detectRole(): string {
 	if (!RunService.IsRunMode()) return "edit";
 	if (RunService.IsServer()) return "server";
@@ -25,13 +31,6 @@ function detectRole(): string {
 }
 
 type Handler = (data: Record<string, unknown>) => unknown;
-
-const pluginCapabilities = [
-	"core.read.v1",
-	"core.write.v1",
-	"plugin.diagnostics.v1",
-	"animation.workflow.v1",
-];
 
 const routeMap: Record<string, Handler> = {
 
@@ -132,10 +131,21 @@ function sendResponse(conn: Connection, requestId: string, responseData: unknown
 	});
 }
 
-function getRouteKeys(): string[] {
+function getCapabilities(): string[] {
+	const caps = [
+		"core.read.v1",
+		"plugin.diagnostics.v1",
+	];
+	if (VARIANT === "main") {
+		caps.push("core.write.v1", "animation.workflow.v1");
+	}
+	return caps;
+}
+
+function getRoutes(): string[] {
 	const routes: string[] = [];
 	for (const [route] of pairs(routeMap)) {
-		routes.push(route);
+		routes.push(route as string);
 	}
 	return routes;
 }
@@ -343,19 +353,27 @@ function activatePlugin(connIndex?: number) {
 					role: detectRole(),
 					pluginReady: true,
 					timestamp: tick(),
-					pluginVersion: State.CURRENT_VERSION,
-					protocolVersion: 1,
-					variant: "main",
-					readOnly: false,
-					capabilities: pluginCapabilities,
-					routes: getRouteKeys(),
+					pluginVersion: PLUGIN_VERSION,
+					protocolVersion: PROTOCOL_VERSION,
+					buildHash: BUILD_HASH,
+					variant: VARIANT,
+					routes: getRoutes(),
+					capabilities: getCapabilities(),
+					readOnly: VARIANT === "inspector",
 				}),
 			});
 		});
 		if (readyOk && readyResult.Success) {
 			const [parseOk, readyData] = pcall(() => HttpService.JSONDecode(readyResult.Body) as ReadyResponse);
-			if (parseOk && readyData.assignedRole) {
-				assignedRole = readyData.assignedRole;
+			if (parseOk) {
+				conn.serverInfo = {
+					serverVersion: readyData.serverVersion,
+					assignedRole: readyData.assignedRole,
+					diagnostics: readyData.diagnostics ?? [],
+				};
+				if (readyData.assignedRole) {
+					assignedRole = readyData.assignedRole;
+				}
 			}
 		}
 	});

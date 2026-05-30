@@ -48,9 +48,15 @@ function escapeCdata(source) {
   return source.replace(/\]\]>/g, ']]]]><![CDATA[>');
 }
 
+function getBuildHash() {
+  return process.env.GITHUB_SHA || process.env.CODEX_BUILD_SHA || 'local';
+}
+
 function injectVersion(source) {
   return source
     .replace(/__VERSION__/g, VERSION)
+    .replace(/__BUILD_HASH__/g, getBuildHash())
+    .replace(/__PLUGIN_VARIANT__/g, variantName)
     .replace(/__TOOLBAR_NAME__/g, variant.toolbarName)
     .replace(/__BUTTON_TITLE__/g, variant.buttonTitle)
     .replace(/__BUTTON_TOOLTIP__/g, variant.buttonTooltip)
