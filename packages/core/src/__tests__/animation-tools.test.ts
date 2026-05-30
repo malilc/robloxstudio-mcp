@@ -174,7 +174,7 @@ describe('RobloxStudioTools animation methods', () => {
     }, 'client-1');
   });
 
-  test('previewAnimation defaults playtest target to server', async () => {
+  test('previewAnimation falls back to the default edit target when playtest target is omitted', async () => {
     const { sendRequest, tools } = createToolsWithMockedBridge();
 
     await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
@@ -185,7 +185,7 @@ describe('RobloxStudioTools animation methods', () => {
       animationPath: 'game.ReplicatedStorage.Wave',
       rigPath: 'game.Workspace.Rig',
       mode: 'playtest',
-    }, 'server');
+    }, 'edit');
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {

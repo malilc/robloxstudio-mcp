@@ -221,7 +221,7 @@ describe('RobloxStudioTools animation methods', () => {
     }, 'client-1');
   });
 
-  test('previewAnimation defaults playtest target to server', async () => {
+  test('previewAnimation falls back to the default edit target when playtest target is omitted', async () => {
     const { sendRequest, tools } = createToolsWithMockedBridge();
 
     await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
@@ -232,7 +232,7 @@ describe('RobloxStudioTools animation methods', () => {
       animationPath: 'game.ReplicatedStorage.Wave',
       rigPath: 'game.Workspace.Rig',
       mode: 'playtest',
-    }, 'server');
+    }, 'edit');
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {
@@ -507,14 +507,11 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
 
     const { target, ...previewOptions } = options ?? {};
     const mode = previewOptions.mode ?? 'edit';
-    const requestTarget = mode === 'playtest' ? (target ?? 'server') : 'edit';
+    const payload = { animationPath, rigPath, mode, ...previewOptions };
 
-    const response = await this.client.request('/api/preview-animation', {
-      animationPath,
-      rigPath,
-      mode,
-      ...previewOptions,
-    }, requestTarget);
+    const response = target !== undefined
+      ? await this.client.request('/api/preview-animation', payload, target)
+      : await this.client.request('/api/preview-animation', payload);
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
