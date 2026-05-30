@@ -69,6 +69,26 @@ describe('plugin capability contract', () => {
     expect(requiredCapabilitiesForEndpoint('/api/get-playtest-targets')).toEqual([]);
   });
 
+  test('read animation authoring endpoints do not require core write capability', () => {
+    for (const endpoint of ['/api/get-keyframe-sequence', '/api/export-animation-sequence']) {
+      const capabilities = requiredCapabilitiesForEndpoint(endpoint);
+
+      expect(capabilities).toContain(CAPABILITIES.ANIMATION_AUTHORING);
+      expect(capabilities).not.toContain(CAPABILITIES.CORE_WRITE);
+    }
+  });
+
+  test('write animation authoring endpoints require authoring and core write capabilities', () => {
+    for (const endpoint of ['/api/create-keyframe-sequence', '/api/set-keyframe-sequence']) {
+      const capabilities = requiredCapabilitiesForEndpoint(endpoint);
+
+      expect(capabilities).toEqual(expect.arrayContaining([
+        CAPABILITIES.ANIMATION_AUTHORING,
+        CAPABILITIES.CORE_WRITE,
+      ]));
+    }
+  });
+
   test('returns copies of endpoint capability requirements', () => {
     const capabilities = requiredCapabilitiesForEndpoint('/api/create-animation');
     capabilities.push('mutated.capability');
