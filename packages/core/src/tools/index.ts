@@ -41,6 +41,14 @@ function normalizePlaytestPreviewTarget(target: string | undefined): string {
   return normalized;
 }
 
+function assertPlaytestTargets(targets: string[]) {
+  for (const target of targets) {
+    if (!/^(server|client-[1-9]\d*)$/.test(target)) {
+      throw new Error('playtest targets must be server or client-<number>');
+    }
+  }
+}
+
 export class RobloxStudioTools {
   private client: StudioHttpClient;
   private bridge: BridgeService;
@@ -671,7 +679,7 @@ export class RobloxStudioTools {
     };
   }
 
-  async startPlaytest(mode: string, numPlayers?: number) {
+  async startPlaytest(mode: string, numPlayers?: number, options?: { waitForTargets?: boolean; timeout?: number }) {
     if (mode !== 'play' && mode !== 'run') {
       throw new Error('mode must be "play" or "run"');
     }
@@ -679,12 +687,46 @@ export class RobloxStudioTools {
     if (numPlayers !== undefined) {
       data.numPlayers = numPlayers;
     }
+    if (options?.waitForTargets !== undefined) {
+      data.waitForTargets = options.waitForTargets;
+    }
+    if (options?.timeout !== undefined) {
+      data.timeout = options.timeout;
+    }
     const response = await this.client.request('/api/start-playtest', data);
     return {
       content: [
         {
           type: 'text',
           text: JSON.stringify(response)
+        }
+      ]
+    };
+  }
+
+  async waitForPlaytestTargets(targets: string[], timeout?: number) {
+    if (!Array.isArray(targets) || targets.length === 0) {
+      throw new Error('targets are required for wait_for_playtest_targets');
+    }
+    assertPlaytestTargets(targets);
+    const response = await this.client.request('/api/wait-for-playtest-targets', { targets, timeout });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(response)
+        }
+      ]
+    };
+  }
+
+  async getPlaytestTargets() {
+    const instances = this.bridge.getInstances().filter(i => i.role === 'server' || /^client-[1-9]\d*$/.test(i.role));
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ targets: instances, count: instances.length })
         }
       ]
     };

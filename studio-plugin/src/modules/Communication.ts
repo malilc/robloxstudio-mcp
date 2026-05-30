@@ -81,6 +81,8 @@ const routeMap: Record<string, Handler> = {
 	"/api/bulk-set-attributes": MetadataHandlers.bulkSetAttributes,
 
 	"/api/start-playtest": TestHandlers.startPlaytest,
+	"/api/wait-for-playtest-targets": TestHandlers.waitForPlaytestTargets,
+	"/api/get-playtest-targets": TestHandlers.getPlaytestTargets,
 	"/api/stop-playtest": TestHandlers.stopPlaytest,
 	"/api/get-playtest-output": TestHandlers.getPlaytestOutput,
 	"/api/character-navigation": TestHandlers.characterNavigation,
@@ -128,6 +130,7 @@ const readOnlyRoutes = new Set<string>([
 	"/api/get-tags",
 	"/api/get-tagged",
 	"/api/get-selection",
+	"/api/get-playtest-targets",
 	"/api/get-playtest-output",
 	"/api/export-build",
 	"/api/search-materials",
@@ -176,6 +179,7 @@ function getCapabilities(): string[] {
 	];
 	if (VARIANT === "main") {
 		caps.push("core.write.v1");
+		caps.push("playtest.orchestration.v1");
 	}
 	return caps;
 }

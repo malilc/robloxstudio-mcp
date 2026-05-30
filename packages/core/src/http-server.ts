@@ -68,7 +68,12 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   get_tagged: (tools, body) => tools.getTagged(body.tagName),
   get_selection: (tools) => tools.getSelection(),
   execute_luau: (tools, body) => tools.executeLuau(body.code, body.target),
-  start_playtest: (tools, body) => tools.startPlaytest(body.mode, body.numPlayers),
+  start_playtest: (tools, body) => tools.startPlaytest(body.mode, body.numPlayers, {
+    waitForTargets: body.waitForTargets,
+    timeout: body.timeout,
+  }),
+  wait_for_playtest_targets: (tools, body) => tools.waitForPlaytestTargets(body.targets, body.timeout),
+  get_playtest_targets: (tools) => tools.getPlaytestTargets(),
   stop_playtest: (tools) => tools.stopPlaytest(),
   get_playtest_output: (tools, body) => tools.getPlaytestOutput(body.target),
   get_connected_instances: (tools) => tools.getConnectedInstances(),

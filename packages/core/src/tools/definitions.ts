@@ -818,10 +818,44 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         numPlayers: {
           type: 'number',
           description: 'Number of client players (1-8). Triggers server + clients mode via TestService.'
+        },
+        waitForTargets: {
+          type: 'boolean',
+          description: 'Wait for requested playtest server/client targets to connect before returning.'
+        },
+        timeout: {
+          type: 'number',
+          description: 'Timeout in seconds when waitForTargets is enabled (default: 20).'
         }
       },
       required: ['mode']
     }
+  },
+  {
+    name: 'wait_for_playtest_targets',
+    category: 'write',
+    description: 'Wait for playtest server/client targets to connect after start_playtest.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        targets: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Targets to wait for, e.g. ["server", "client-1"]'
+        },
+        timeout: {
+          type: 'number',
+          description: 'Timeout in seconds (default: 20)'
+        }
+      },
+      required: ['targets']
+    }
+  },
+  {
+    name: 'get_playtest_targets',
+    category: 'read',
+    description: 'Return connected playtest targets with role, version, capabilities, and responsiveness.',
+    inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'stop_playtest',

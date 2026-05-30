@@ -22,8 +22,8 @@ function createToolsWithMockedBridge() {
 
 describe('animation tool definitions', () => {
   test('keeps documented tool counts in sync', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(70);
-    expect(getReadOnlyTools()).toHaveLength(33);
+    expect(TOOL_DEFINITIONS).toHaveLength(72);
+    expect(getReadOnlyTools()).toHaveLength(34);
   });
 
   test('registers the animation workflow tool set', () => {

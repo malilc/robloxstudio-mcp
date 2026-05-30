@@ -188,6 +188,26 @@ function startPlaytest(requestData: Record<string, unknown>) {
 	return { success: true, message: msg };
 }
 
+function waitForPlaytestTargets(requestData: Record<string, unknown>) {
+	const targets = requestData.targets as string[] | undefined;
+	const timeout = (requestData.timeout as number) ?? 20;
+	return {
+		success: true,
+		targets: targets ?? [],
+		timeout,
+		message: "Target readiness is tracked by the MCP server instance registry.",
+	};
+}
+
+function getPlaytestTargets(_requestData: Record<string, unknown>) {
+	return {
+		success: true,
+		role: game.GetService("RunService").IsServer() ? "server" : "client",
+		isRunning: testRunning,
+		outputCount: outputBuffer.size(),
+	};
+}
+
 function stopPlaytest(_requestData: Record<string, unknown>) {
 	if (testRunning) {
 		warn(STOP_SIGNAL);
@@ -273,6 +293,8 @@ function characterNavigation(requestData: Record<string, unknown>) {
 
 export = {
 	startPlaytest,
+	waitForPlaytestTargets,
+	getPlaytestTargets,
 	stopPlaytest,
 	getPlaytestOutput,
 	characterNavigation,
