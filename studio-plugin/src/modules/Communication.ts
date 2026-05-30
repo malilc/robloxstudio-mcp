@@ -13,6 +13,7 @@ import AssetHandlers from "./handlers/AssetHandlers";
 import CaptureHandlers from "./handlers/CaptureHandlers";
 import InputHandlers from "./handlers/InputHandlers";
 import AnimationHandlers from "./handlers/AnimationHandlers";
+import AnimationAuthoringHandlers from "./handlers/AnimationAuthoringHandlers";
 import RigAnalysisHandlers from "./handlers/RigAnalysisHandlers";
 import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../types";
 
@@ -103,6 +104,19 @@ const routeMap: Record<string, Handler> = {
 	"/api/analyze-animation-rig": RigAnalysisHandlers.analyzeAnimationRig,
 	"/api/preview-animation": AnimationHandlers.previewAnimation,
 	"/api/stop-animation-preview": AnimationHandlers.stopAnimationPreview,
+	"/api/create-keyframe-sequence": AnimationAuthoringHandlers.createKeyframeSequence,
+	"/api/get-keyframe-sequence": AnimationAuthoringHandlers.getKeyframeSequence,
+	"/api/set-keyframe-sequence": AnimationAuthoringHandlers.setKeyframeSequence,
+	"/api/add-animation-keyframe": AnimationAuthoringHandlers.addAnimationKeyframe,
+	"/api/update-animation-keyframe": AnimationAuthoringHandlers.updateAnimationKeyframe,
+	"/api/remove-animation-keyframe": AnimationAuthoringHandlers.removeAnimationKeyframe,
+	"/api/add-animation-pose": AnimationAuthoringHandlers.addAnimationPose,
+	"/api/update-animation-pose": AnimationAuthoringHandlers.updateAnimationPose,
+	"/api/remove-animation-pose": AnimationAuthoringHandlers.removeAnimationPose,
+	"/api/export-animation-sequence": AnimationAuthoringHandlers.exportAnimationSequence,
+	"/api/import-animation-sequence": AnimationAuthoringHandlers.importAnimationSequence,
+	"/api/create-animation-template": AnimationAuthoringHandlers.createAnimationTemplate,
+	"/api/bake-keyframe-sequence-to-animation": AnimationAuthoringHandlers.bakeKeyframeSequenceToAnimation,
 
 	"/api/capture-screenshot": CaptureHandlers.captureScreenshot,
 	"/api/simulate-mouse-input": InputHandlers.simulateMouseInput,
@@ -139,6 +153,8 @@ const readOnlyRoutes = new Set<string>([
 	"/api/list-animations",
 	"/api/validate-animation-rig",
 	"/api/analyze-animation-rig",
+	"/api/get-keyframe-sequence",
+	"/api/export-animation-sequence",
 	"/api/preview-asset",
 	"/api/capture-screenshot",
 ]);
@@ -179,6 +195,7 @@ function getCapabilities(): string[] {
 		"core.read.v1",
 		"plugin.diagnostics.v1",
 		"animation.workflow.v1",
+		"animation.authoring.v1",
 		"rig.analysis.v1",
 	];
 	if (VARIANT === "main") {
