@@ -46,9 +46,6 @@ const poseDefinitionSchema = {
 
 const keyframeSequenceDataSchema = {
   type: 'object',
-  $defs: {
-    pose: poseDefinitionSchema
-  },
   properties: {
     name: {
       type: 'string',
@@ -1515,6 +1512,9 @@ part(0,2,0,2,1,1,"b")`,
     description: 'Replace a KeyframeSequence from JSON-compatible sequence data.',
     inputSchema: {
       type: 'object',
+      $defs: {
+        pose: poseDefinitionSchema
+      },
       properties: {
         sequencePath: {
           type: 'string',
@@ -1677,6 +1677,9 @@ part(0,2,0,2,1,1,"b")`,
     description: 'Create a KeyframeSequence from JSON-compatible animation sequence data.',
     inputSchema: {
       type: 'object',
+      $defs: {
+        pose: poseDefinitionSchema
+      },
       properties: {
         parentPath: {
           type: 'string',

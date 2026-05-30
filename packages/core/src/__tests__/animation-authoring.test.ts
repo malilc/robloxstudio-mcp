@@ -57,15 +57,16 @@ describe('animation authoring tools', () => {
 
     for (const schema of [setSchema, importSchema]) {
       const sequenceData = schema.properties.sequenceData;
-      expect(sequenceData.required).toEqual(expect.arrayContaining(['name', 'loop', 'priority', 'keyframes']));
-      expect(sequenceData.$defs.pose).toMatchObject({
+      expect(schema.$defs.pose).toMatchObject({
         type: 'object',
         required: ['name', 'cframe'],
       });
-      expect(sequenceData.$defs.pose.properties.children).toMatchObject({
+      expect(schema.$defs.pose.properties.children).toMatchObject({
         type: 'array',
         items: { $ref: '#/$defs/pose' },
       });
+      expect(sequenceData.$defs).toBeUndefined();
+      expect(sequenceData.required).toEqual(expect.arrayContaining(['name', 'loop', 'priority', 'keyframes']));
       expect(sequenceData.properties.keyframes).toMatchObject({
         type: 'array',
         items: {
@@ -79,7 +80,7 @@ describe('animation authoring tools', () => {
           $ref: '#/$defs/pose',
         },
       });
-      expect(sequenceData.$defs.pose.properties.cframe).toMatchObject({
+      expect(schema.$defs.pose.properties.cframe).toMatchObject({
         type: 'array',
         items: { type: 'number' },
         minItems: 12,
@@ -87,6 +88,10 @@ describe('animation authoring tools', () => {
       });
     }
 
+    expect(addPoseSchema.$defs.pose).toMatchObject({
+      type: 'object',
+      required: ['name', 'cframe'],
+    });
     expect(addPoseSchema.$defs.pose.properties.children).toMatchObject({
       type: 'array',
       items: { $ref: '#/$defs/pose' },
