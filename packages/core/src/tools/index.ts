@@ -1317,6 +1317,93 @@ export class RobloxStudioTools {
   }
 
 
+  // === Animation Tools ===
+
+  async createAnimation(parentPath: string, name?: string, animationId?: string | number) {
+    if (!parentPath) {
+      throw new Error('parentPath is required for create_animation');
+    }
+    const response = await this.client.request('/api/create-animation', {
+      parentPath,
+      name,
+      animationId,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async listAnimations(rootPath?: string, maxResults?: number) {
+    const response = await this.client.request('/api/list-animations', {
+      rootPath,
+      maxResults,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async bindAnimation(animationPath: string, rigPath: string, createAnimator?: boolean) {
+    if (!animationPath || !rigPath) {
+      throw new Error('animationPath and rigPath are required for bind_animation');
+    }
+    const response = await this.client.request('/api/bind-animation', {
+      animationPath,
+      rigPath,
+      createAnimator,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async validateAnimationRig(rigPath: string, animationPath?: string) {
+    if (!rigPath) {
+      throw new Error('rigPath is required for validate_animation_rig');
+    }
+    const response = await this.client.request('/api/validate-animation-rig', {
+      rigPath,
+      animationPath,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async previewAnimation(
+    animationPath: string,
+    rigPath: string,
+    options?: {
+      mode?: 'edit' | 'playtest';
+      duration?: number;
+      fadeTime?: number;
+      weight?: number;
+      speed?: number;
+      looped?: boolean;
+      priority?: string;
+      target?: string;
+    }
+  ) {
+    if (!animationPath || !rigPath) {
+      throw new Error('animationPath and rigPath are required for preview_animation');
+    }
+
+    const { target, ...previewOptions } = options ?? {};
+    const mode = previewOptions.mode ?? 'edit';
+    const payload = {
+      animationPath,
+      rigPath,
+      mode,
+      ...previewOptions,
+    };
+    const requestTarget = mode === 'playtest' ? target : undefined;
+    const response = requestTarget !== undefined
+      ? await this.client.request('/api/preview-animation', payload, requestTarget)
+      : await this.client.request('/api/preview-animation', payload);
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async stopAnimationPreview(previewId?: string, fadeTime?: number) {
+    const response = await this.client.request('/api/stop-animation-preview', {
+      previewId,
+      fadeTime,
+    });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+
   // === Asset Tools ===
 
   async searchAssets(

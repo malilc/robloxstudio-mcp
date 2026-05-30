@@ -1171,6 +1171,162 @@ part(0,2,0,2,1,1,"b")`,
     }
   },
 
+  // === Animation Tools ===
+  {
+    name: 'create_animation',
+    category: 'write',
+    description: 'Create an Animation instance under a parent and optionally set AnimationId. Accepts numeric IDs or content IDs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parentPath: {
+          type: 'string',
+          description: 'Parent instance path where the Animation will be created'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional Animation instance name (default: Animation)'
+        },
+        animationId: {
+          anyOf: [{ type: 'string' }, { type: 'number' }],
+          description: 'Optional animation asset ID or content ID, e.g. 123 or rbxassetid://123'
+        }
+      },
+      required: ['parentPath']
+    }
+  },
+  {
+    name: 'list_animations',
+    category: 'read',
+    description: 'List Animation, Animator, Humanoid, and AnimationController instances under a subtree.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rootPath: {
+          type: 'string',
+          description: 'Root path to scan (default: game)'
+        },
+        maxResults: {
+          type: 'number',
+          description: 'Maximum total animation-related results to return (default: 100)'
+        }
+      }
+    }
+  },
+  {
+    name: 'bind_animation',
+    category: 'write',
+    description: 'Resolve or create an Animator for a rig, Humanoid, AnimationController, or Animator so an Animation can be played.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        animationPath: {
+          type: 'string',
+          description: 'Path to an Animation instance'
+        },
+        rigPath: {
+          type: 'string',
+          description: 'Path to a rig Model, Humanoid, AnimationController, or Animator'
+        },
+        createAnimator: {
+          type: 'boolean',
+          description: 'Create an Animator under a Humanoid or AnimationController when missing (default: true)'
+        }
+      },
+      required: ['animationPath', 'rigPath']
+    }
+  },
+  {
+    name: 'validate_animation_rig',
+    category: 'read',
+    description: 'Validate whether a rig/controller target and optional Animation are ready for animation preview.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rigPath: {
+          type: 'string',
+          description: 'Path to a rig Model, Humanoid, AnimationController, or Animator'
+        },
+        animationPath: {
+          type: 'string',
+          description: 'Optional path to an Animation instance to validate with the rig'
+        }
+      },
+      required: ['rigPath']
+    }
+  },
+  {
+    name: 'preview_animation',
+    category: 'write',
+    description: 'Preview an Animation on a rig in edit mode or playtest mode. Edit mode is the default.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        animationPath: {
+          type: 'string',
+          description: 'Path to an Animation instance'
+        },
+        rigPath: {
+          type: 'string',
+          description: 'Path to a rig Model, Humanoid, AnimationController, or Animator'
+        },
+        mode: {
+          type: 'string',
+          enum: ['edit', 'playtest'],
+          description: 'Preview mode (default: edit)'
+        },
+        duration: {
+          type: 'number',
+          description: 'Seconds to keep the preview active, capped by the plugin at 10 seconds (default: 2)'
+        },
+        fadeTime: {
+          type: 'number',
+          description: 'Animation fade time in seconds (default: 0.1)'
+        },
+        weight: {
+          type: 'number',
+          description: 'Animation playback weight (default: 1)'
+        },
+        speed: {
+          type: 'number',
+          description: 'Animation playback speed (default: 1)'
+        },
+        looped: {
+          type: 'boolean',
+          description: 'Whether to loop the preview track (default: false)'
+        },
+        priority: {
+          type: 'string',
+          enum: ['Core', 'Idle', 'Movement', 'Action', 'Action2', 'Action3', 'Action4'],
+          description: 'Optional AnimationPriority name'
+        },
+        target: {
+          type: 'string',
+          description: 'Playtest target when mode is playtest, e.g. server or client-1'
+        }
+      },
+      required: ['animationPath', 'rigPath']
+    }
+  },
+  {
+    name: 'stop_animation_preview',
+    category: 'write',
+    description: 'Stop one active MCP animation preview by previewId, or stop all active previews in the current plugin context.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        previewId: {
+          type: 'string',
+          description: 'Preview ID returned by preview_animation. Omit to stop all previews.'
+        },
+        fadeTime: {
+          type: 'number',
+          description: 'Fade-out time in seconds (default: 0.1)'
+        }
+      }
+    }
+  },
+
   // === Asset Tools ===
   {
     name: 'search_assets',
