@@ -27,6 +27,28 @@ type SequenceData = {
 	keyframes?: KeyframeData[];
 };
 
+type NormalizedPoseData = {
+	name: string;
+	cframe: number[];
+	weight?: number;
+	easingStyle?: Enum.PoseEasingStyle;
+	easingDirection?: Enum.PoseEasingDirection;
+	children: NormalizedPoseData[];
+};
+
+type NormalizedKeyframeData = {
+	time: number;
+	name?: string;
+	poses: NormalizedPoseData[];
+};
+
+type NormalizedSequenceData = {
+	name: string;
+	loop: boolean;
+	priority: Enum.AnimationPriority;
+	keyframes: NormalizedKeyframeData[];
+};
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
 	return typeIs(value, "table") ? value as Record<string, unknown> : undefined;
 }
@@ -156,17 +178,143 @@ function resolvePose(posePath: string): LuaTuple<[Pose | undefined, string | und
 	return [pose, undefined] as unknown as LuaTuple<[Pose | undefined, string | undefined]>;
 }
 
-function applyPoseData(parent: Instance, data: PoseData, warnings?: string[]): Pose {
-	if (!data || !typeIs(data, "table")) {
-		error("pose data must be a table");
-	}
-	if (!data.name || !typeIs(data.name, "string")) {
-		error("pose name is required");
-	}
-	if (!data.cframe) {
-		error(`pose cframe is required for ${data.name}`);
+function normalizeCFrameArray(value: unknown, path: string): number[] {
+	if (!typeIs(value, "table") || (value as defined[]).size() !== 12) {
+		error(`${path} must be an array of exactly 12 numbers`);
 	}
 
+	const input = value as number[];
+	const normalized: number[] = [];
+	for (let i = 0; i < 12; i++) {
+		const component = input[i];
+		if (!typeIs(component, "number")) {
+			error(`${path} must contain only numbers`);
+		}
+		normalized.push(component);
+	}
+	return normalized;
+}
+
+function normalizePoseData(value: unknown, path: string): NormalizedPoseData {
+	const data = asRecord(value);
+	if (!data) {
+		error(`${path} must be a table`);
+	}
+
+	if (!typeIs(data.name, "string")) {
+		error(`${path}.name must be a string`);
+	}
+
+	const normalized: NormalizedPoseData = {
+		name: data.name,
+		cframe: normalizeCFrameArray(data.cframe, `${path}.cframe`),
+		children: [],
+	};
+
+	if (data.weight !== undefined) {
+		if (!typeIs(data.weight, "number")) {
+			error(`${path}.weight must be a number`);
+		}
+		normalized.weight = data.weight;
+	}
+
+	const [style, styleWarning] = parsePoseEasingStyle(data.easingStyle);
+	if (styleWarning !== undefined) {
+		error(`${path}.${styleWarning}`);
+	}
+	if (style !== undefined) {
+		normalized.easingStyle = style;
+	}
+
+	const [direction, directionWarning] = parsePoseEasingDirection(data.easingDirection);
+	if (directionWarning !== undefined) {
+		error(`${path}.${directionWarning}`);
+	}
+	if (direction !== undefined) {
+		normalized.easingDirection = direction;
+	}
+
+	if (data.children !== undefined) {
+		if (!typeIs(data.children, "table")) {
+			error(`${path}.children must be an array`);
+		}
+		const children = data.children as unknown[];
+		for (let i = 0; i < children.size(); i++) {
+			normalized.children.push(normalizePoseData(children[i], `${path}.children[${i}]`));
+		}
+	}
+
+	return normalized;
+}
+
+function normalizeKeyframeData(value: unknown, index: number): NormalizedKeyframeData {
+	const path = `sequenceData.keyframes[${index}]`;
+	const data = asRecord(value);
+	if (!data) {
+		error(`${path} must be a table`);
+	}
+
+	if (!typeIs(data.time, "number")) {
+		error(`${path}.time must be a number`);
+	}
+	if (data.name !== undefined && !typeIs(data.name, "string")) {
+		error(`${path}.name must be a string`);
+	}
+	if (!typeIs(data.poses, "table")) {
+		error(`${path}.poses must be an array`);
+	}
+
+	const poses: NormalizedPoseData[] = [];
+	const rawPoses = data.poses as unknown[];
+	for (let i = 0; i < rawPoses.size(); i++) {
+		poses.push(normalizePoseData(rawPoses[i], `${path}.poses[${i}]`));
+	}
+
+	return {
+		time: data.time,
+		name: data.name as string | undefined,
+		poses,
+	};
+}
+
+function normalizeSequenceData(value: unknown): NormalizedSequenceData {
+	const data = asRecord(value);
+	if (!data) {
+		error("sequenceData must be a table");
+	}
+	if (!typeIs(data.name, "string")) {
+		error("sequenceData.name must be a string");
+	}
+	if (!typeIs(data.loop, "boolean")) {
+		error("sequenceData.loop must be a boolean");
+	}
+	if (!typeIs(data.priority, "string")) {
+		error("sequenceData.priority must be an AnimationPriority name");
+	}
+	if (!typeIs(data.keyframes, "table")) {
+		error("sequenceData.keyframes must be an array");
+	}
+
+	const [priority, priorityError] = parseAnimationPriority(data.priority);
+	if (priorityError !== undefined || priority === undefined) {
+		error(priorityError ?? "Invalid animation priority");
+	}
+
+	const keyframes: NormalizedKeyframeData[] = [];
+	const rawKeyframes = data.keyframes as unknown[];
+	for (let i = 0; i < rawKeyframes.size(); i++) {
+		keyframes.push(normalizeKeyframeData(rawKeyframes[i], i));
+	}
+
+	return {
+		name: data.name,
+		loop: data.loop,
+		priority,
+		keyframes,
+	};
+}
+
+function applyNormalizedPoseData(parent: Instance, data: NormalizedPoseData): Pose {
 	const pose = new Instance("Pose");
 	pose.Name = data.name;
 	pose.CFrame = arrayToCFrame(data.cframe);
@@ -175,29 +323,25 @@ function applyPoseData(parent: Instance, data: PoseData, warnings?: string[]): P
 		pose.Weight = data.weight;
 	}
 
-	const [style, styleWarning] = parsePoseEasingStyle(data.easingStyle);
-	if (style !== undefined) {
-		pose.EasingStyle = style;
-	} else if (styleWarning !== undefined && warnings) {
-		warnings.push(styleWarning);
+	if (data.easingStyle !== undefined) {
+		pose.EasingStyle = data.easingStyle;
 	}
 
-	const [direction, directionWarning] = parsePoseEasingDirection(data.easingDirection);
-	if (direction !== undefined) {
-		pose.EasingDirection = direction;
-	} else if (directionWarning !== undefined && warnings) {
-		warnings.push(directionWarning);
+	if (data.easingDirection !== undefined) {
+		pose.EasingDirection = data.easingDirection;
 	}
 
 	pose.Parent = parent;
 
-	if (data.children && typeIs(data.children, "table")) {
-		for (const child of data.children) {
-			applyPoseData(pose, child, warnings);
-		}
+	for (const child of data.children) {
+		applyNormalizedPoseData(pose, child);
 	}
 
 	return pose;
+}
+
+function applyPoseData(parent: Instance, data: PoseData): Pose {
+	return applyNormalizedPoseData(parent, normalizePoseData(data, "poseData"));
 }
 
 function serializePose(pose: Pose): PoseData {
@@ -256,45 +400,20 @@ function clearChildren(instance: Instance) {
 	}
 }
 
-function applySequenceData(sequence: KeyframeSequence, data: SequenceData, warnings: string[], nameOverride?: string) {
-	if (!data || !typeIs(data, "table")) {
-		error("sequenceData must be a table");
-	}
-
-	const [priority, priorityError] = parseAnimationPriority(data.priority);
-	if (priorityError !== undefined || priority === undefined) {
-		error(priorityError ?? "Invalid animation priority");
-	}
-
+function applySequenceData(sequence: KeyframeSequence, data: NormalizedSequenceData, nameOverride?: string) {
 	clearChildren(sequence);
-	sequence.Name = nameOverride ?? data.name ?? "KeyframeSequence";
-	sequence.Loop = data.loop === true;
-	sequence.Priority = priority;
+	sequence.Name = nameOverride ?? data.name;
+	sequence.Loop = data.loop;
+	sequence.Priority = data.priority;
 
-	const keyframes = data.keyframes ?? [];
-	if (!typeIs(keyframes, "table")) {
-		error("sequenceData.keyframes must be an array");
-	}
-
-	for (const keyframeData of keyframes) {
-		if (!keyframeData || !typeIs(keyframeData, "table")) {
-			error("Each keyframe must be a table");
-		}
-		if (!typeIs(keyframeData.time, "number")) {
-			error("keyframe time is required");
-		}
-
+	for (const keyframeData of data.keyframes) {
 		const keyframe = new Instance("Keyframe");
 		keyframe.Time = keyframeData.time;
 		keyframe.Name = keyframeData.name ?? `Keyframe${keyframeData.time}`;
 		keyframe.Parent = sequence;
 
-		const poses = keyframeData.poses ?? [];
-		if (!typeIs(poses, "table")) {
-			error("keyframe poses must be an array");
-		}
-		for (const poseData of poses) {
-			applyPoseData(keyframe, poseData, warnings);
+		for (const poseData of keyframeData.poses) {
+			applyNormalizedPoseData(keyframe, poseData);
 		}
 	}
 }
@@ -353,18 +472,19 @@ function getKeyframeSequence(requestData: Record<string, unknown>) {
 function setKeyframeSequence(requestData: Record<string, unknown>) {
 	const [sequence, errorMessage] = resolveKeyframeSequence(requestData.sequencePath as string);
 	if (!sequence) return { error: errorMessage };
-	const sequenceData = requestData.sequenceData as SequenceData;
-	if (!asRecord(sequenceData)) return { error: "sequenceData is required" };
+	const [validationSuccess, normalizedOrError] = pcall(() => normalizeSequenceData(requestData.sequenceData));
+	if (!validationSuccess) {
+		return { error: `Invalid sequenceData: ${normalizedOrError}` };
+	}
+	const sequenceData = normalizedOrError as NormalizedSequenceData;
 
 	const recordingId = beginRecording(`Set KeyframeSequence ${sequence.Name}`);
-	const warnings: string[] = [];
 	const [success, result] = pcall(() => {
-		applySequenceData(sequence, sequenceData, warnings);
+		applySequenceData(sequence, sequenceData);
 		return {
 			success: true,
 			sequencePath: getInstancePath(sequence),
 			sequenceData: serializeSequence(sequence),
-			warnings,
 		};
 	});
 
@@ -468,16 +588,14 @@ function addAnimationPose(requestData: Record<string, unknown>) {
 	}
 
 	const recordingId = beginRecording(`Add Pose ${poseData.name ?? "Pose"}`);
-	const warnings: string[] = [];
 	const [success, result] = pcall(() => {
-		const pose = applyPoseData(parent, poseData, warnings);
+		const pose = applyPoseData(parent, poseData);
 		return {
 			success: true,
 			keyframePath: getInstancePath(keyframe),
 			parentPath: getInstancePath(parent),
 			posePath: getInstancePath(pose),
 			poseData: serializePose(pose),
-			warnings,
 		};
 	});
 
@@ -561,29 +679,30 @@ function exportAnimationSequence(requestData: Record<string, unknown>) {
 
 function importAnimationSequence(requestData: Record<string, unknown>) {
 	const parentPath = requestData.parentPath as string;
-	const sequenceData = requestData.sequenceData as SequenceData;
 	const name = requestData.name as string | undefined;
 
 	if (!parentPath) return { error: "parentPath is required" };
-	if (!asRecord(sequenceData)) return { error: "sequenceData is required" };
+	const [validationSuccess, normalizedOrError] = pcall(() => normalizeSequenceData(requestData.sequenceData));
+	if (!validationSuccess) {
+		return { error: `Invalid sequenceData: ${normalizedOrError}` };
+	}
+	const sequenceData = normalizedOrError as NormalizedSequenceData;
 
 	const parent = getInstanceByPath(parentPath);
 	if (!parent) return { error: `Parent instance not found: ${parentPath}` };
 
 	const recordingId = beginRecording(`Import KeyframeSequence ${name ?? sequenceData.name ?? "KeyframeSequence"}`);
 	let createdSequence: KeyframeSequence | undefined;
-	const warnings: string[] = [];
 	const [success, result] = pcall(() => {
 		const sequence = new Instance("KeyframeSequence");
 		createdSequence = sequence;
+		applySequenceData(sequence, sequenceData, name);
 		sequence.Parent = parent;
-		applySequenceData(sequence, sequenceData, warnings, name);
 
 		return {
 			success: true,
 			sequencePath: getInstancePath(sequence),
 			sequenceData: serializeSequence(sequence),
-			warnings,
 		};
 	});
 

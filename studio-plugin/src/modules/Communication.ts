@@ -195,11 +195,11 @@ function getCapabilities(): string[] {
 		"core.read.v1",
 		"plugin.diagnostics.v1",
 		"animation.workflow.v1",
-		"animation.authoring.v1",
 		"rig.analysis.v1",
 	];
 	if (VARIANT === "main") {
 		caps.push("core.write.v1");
+		caps.push("animation.authoring.v1");
 		caps.push("playtest.orchestration.v1");
 	}
 	return caps;
