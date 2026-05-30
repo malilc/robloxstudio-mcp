@@ -117,20 +117,21 @@ function analyzeCompatibility(
 			for (const poseName of poseNames) {
 				poseNameLookup[poseName] = true;
 				if (!jointNames[poseName]) {
-					missingPoseNames.push(poseName);
+					extraPoseNames.push(poseName);
 				}
 			}
 			for (const jointName of jointNameList) {
 				if (!poseNameLookup[jointName]) {
-					extraPoseNames.push(jointName);
+					missingPoseNames.push(jointName);
 				}
 			}
 		}
 	}
 
-	const comparedPoseCount = missingPoseNames.size() + math.max(0, jointCount - extraPoseNames.size());
+	const matchedJointCount = math.max(0, jointCount - missingPoseNames.size());
+	const comparedNameCount = matchedJointCount + missingPoseNames.size() + extraPoseNames.size();
 	const score = sequencePath !== undefined && sequencePath !== ""
-		? comparedPoseCount > 0 ? (comparedPoseCount - missingPoseNames.size()) / comparedPoseCount : 0
+		? comparedNameCount > 0 ? matchedJointCount / comparedNameCount : 0
 		: jointCount > 0 ? 1 : 0;
 
 	return {
