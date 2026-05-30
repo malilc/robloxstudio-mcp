@@ -20,5 +20,5 @@ test('analyzeAnimationRig forwards rig and sequence paths', async () => {
   expect(sendRequest).toHaveBeenCalledWith('/api/analyze-animation-rig', {
     rigPath: 'game.Workspace.Rig',
     sequencePath: 'game.ReplicatedStorage.Sequence',
-  }, 'edit', undefined);
+  }, 'edit');
 });

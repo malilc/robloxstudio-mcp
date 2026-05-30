@@ -1488,13 +1488,10 @@ export class RobloxStudioTools {
     if (!rigPath) {
       throw new Error('rigPath is required for analyze_animation_rig');
     }
-    const payload = {
+    const response = await this.client.request('/api/analyze-animation-rig', {
       rigPath,
       sequencePath,
-    };
-    const response = this.bridge.isLocal()
-      ? await this.client.request('/api/analyze-animation-rig', payload)
-      : await this.bridge.sendRequest('/api/analyze-animation-rig', payload, 'edit', undefined);
+    });
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 

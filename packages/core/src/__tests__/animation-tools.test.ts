@@ -154,7 +154,7 @@ describe('RobloxStudioTools animation methods', () => {
     expect(sendRequest).toHaveBeenCalledWith('/api/analyze-animation-rig', {
       rigPath: 'game.Workspace.Rig',
       sequencePath: 'game.ReplicatedStorage.Sequence',
-    }, 'edit', undefined);
+    }, 'edit');
   });
 
   test('previewAnimation validates animationPath and rigPath', async () => {

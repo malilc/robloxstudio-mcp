@@ -77,16 +77,28 @@ function classifyRig(jointNames: Record<string, boolean>): string {
 	return "custom";
 }
 
-function collectTopLevelPoseNames(sequence: KeyframeSequence) {
+function collectPoseNames(sequence: KeyframeSequence) {
 	const poseNames: string[] = [];
 	const seen: Record<string, boolean> = {};
+
+	function visitPose(pose: Pose) {
+		if (!seen[pose.Name]) {
+			seen[pose.Name] = true;
+			poseNames.push(pose.Name);
+		}
+
+		for (const child of pose.GetChildren()) {
+			if (child.IsA("Pose")) {
+				visitPose(child);
+			}
+		}
+	}
 
 	for (const keyframe of sequence.GetChildren()) {
 		if (keyframe.IsA("Keyframe")) {
 			for (const child of keyframe.GetChildren()) {
-				if (child.IsA("Pose") && !seen[child.Name]) {
-					seen[child.Name] = true;
-					poseNames.push(child.Name);
+				if (child.IsA("Pose")) {
+					visitPose(child);
 				}
 			}
 		}
@@ -104,15 +116,18 @@ function analyzeCompatibility(
 	const missingPoseNames: string[] = [];
 	const extraPoseNames: string[] = [];
 	const warnings: string[] = [];
+	let invalidSequence = false;
 
 	if (sequencePath !== undefined && sequencePath !== "") {
 		const sequence = getInstanceByPath(sequencePath);
 		if (!sequence) {
+			invalidSequence = true;
 			warnings.push(`KeyframeSequence not found: ${sequencePath}`);
 		} else if (!sequence.IsA("KeyframeSequence")) {
+			invalidSequence = true;
 			warnings.push(`Instance is not a KeyframeSequence: ${sequencePath}`);
 		} else {
-			const poseNames = collectTopLevelPoseNames(sequence);
+			const poseNames = collectPoseNames(sequence);
 			const poseNameLookup: Record<string, boolean> = {};
 			for (const poseName of poseNames) {
 				poseNameLookup[poseName] = true;
@@ -131,7 +146,7 @@ function analyzeCompatibility(
 	const matchedJointCount = math.max(0, jointCount - missingPoseNames.size());
 	const comparedNameCount = matchedJointCount + missingPoseNames.size() + extraPoseNames.size();
 	const score = sequencePath !== undefined && sequencePath !== ""
-		? comparedNameCount > 0 ? matchedJointCount / comparedNameCount : 0
+		? invalidSequence ? 0 : comparedNameCount > 0 ? matchedJointCount / comparedNameCount : 0
 		: jointCount > 0 ? 1 : 0;
 
 	return {
