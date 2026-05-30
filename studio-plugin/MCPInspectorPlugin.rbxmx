@@ -9,6 +9,7 @@ local TS = require(script.include.RuntimeLib)
 local State = TS.import(script, script, "modules", "State")
 local UI = TS.import(script, script, "modules", "UI")
 local Communication = TS.import(script, script, "modules", "Communication")
+local HttpService = TS.import(script, script, "node_modules", "@rbxts", "services").HttpService
 UI.init(plugin)
 local elements = UI.getElements()
 local toolbar = plugin:CreateToolbar("MCP Inspector")
@@ -20,6 +21,24 @@ elements.connectButton.Activated:Connect(function()
 	else
 		Communication.activatePlugin(State.getActiveTabIndex())
 	end
+end)
+elements.copyDiagnosticsButton.Activated:Connect(function()
+	local conn = State.getActiveConnection()
+	if not conn then
+		return nil
+	end
+	local metadata = Communication.getPluginMetadata()
+	local diagnostics = {
+		serverUrl = conn.serverUrl,
+		serverInfo = conn.serverInfo,
+		pluginVersion = State.CURRENT_VERSION,
+		buildHash = metadata.buildHash,
+		protocolVersion = metadata.protocolVersion,
+		variant = metadata.variant,
+		capabilityCount = metadata.capabilityCount,
+		routeCount = metadata.routeCount,
+	}
+	print(`[MCP diagnostics] {HttpService:JSONEncode(diagnostics)}`)
 end)
 button.Click:Connect(function()
 	elements.screenGui.Enabled = not elements.screenGui.Enabled
@@ -57,8 +76,14 @@ local AssetHandlers = TS.import(script, script.Parent, "handlers", "AssetHandler
 local CaptureHandlers = TS.import(script, script.Parent, "handlers", "CaptureHandlers")
 local InputHandlers = TS.import(script, script.Parent, "handlers", "InputHandlers")
 local AnimationHandlers = TS.import(script, script.Parent, "handlers", "AnimationHandlers")
+local AnimationAuthoringHandlers = TS.import(script, script.Parent, "handlers", "AnimationAuthoringHandlers")
+local RigAnalysisHandlers = TS.import(script, script.Parent, "handlers", "RigAnalysisHandlers")
 local instanceId = HttpService:GenerateGUID(false)
-local assignedRole
+local PLUGIN_VERSION = "2.7.1"
+local BUILD_HASH = "local"
+local PLUGIN_VARIANT = "inspector"
+local VARIANT = if PLUGIN_VARIANT == "inspector" then "inspector" else "main"
+local PROTOCOL_VERSION = 1
 local function detectRole()
 	if not RunService:IsRunMode() then
 		return "edit"
@@ -112,6 +137,8 @@ local routeMap = {
 	["/api/redo"] = MetadataHandlers.redo,
 	["/api/bulk-set-attributes"] = MetadataHandlers.bulkSetAttributes,
 	["/api/start-playtest"] = TestHandlers.startPlaytest,
+	["/api/wait-for-playtest-targets"] = TestHandlers.waitForPlaytestTargets,
+	["/api/get-playtest-targets"] = TestHandlers.getPlaytestTargets,
 	["/api/stop-playtest"] = TestHandlers.stopPlaytest,
 	["/api/get-playtest-output"] = TestHandlers.getPlaytestOutput,
 	["/api/character-navigation"] = TestHandlers.characterNavigation,
@@ -125,16 +152,76 @@ local routeMap = {
 	["/api/list-animations"] = AnimationHandlers.listAnimations,
 	["/api/bind-animation"] = AnimationHandlers.bindAnimation,
 	["/api/validate-animation-rig"] = AnimationHandlers.validateAnimationRig,
+	["/api/analyze-animation-rig"] = RigAnalysisHandlers.analyzeAnimationRig,
 	["/api/preview-animation"] = AnimationHandlers.previewAnimation,
 	["/api/stop-animation-preview"] = AnimationHandlers.stopAnimationPreview,
+	["/api/create-keyframe-sequence"] = AnimationAuthoringHandlers.createKeyframeSequence,
+	["/api/get-keyframe-sequence"] = AnimationAuthoringHandlers.getKeyframeSequence,
+	["/api/set-keyframe-sequence"] = AnimationAuthoringHandlers.setKeyframeSequence,
+	["/api/add-animation-keyframe"] = AnimationAuthoringHandlers.addAnimationKeyframe,
+	["/api/update-animation-keyframe"] = AnimationAuthoringHandlers.updateAnimationKeyframe,
+	["/api/remove-animation-keyframe"] = AnimationAuthoringHandlers.removeAnimationKeyframe,
+	["/api/add-animation-pose"] = AnimationAuthoringHandlers.addAnimationPose,
+	["/api/update-animation-pose"] = AnimationAuthoringHandlers.updateAnimationPose,
+	["/api/remove-animation-pose"] = AnimationAuthoringHandlers.removeAnimationPose,
+	["/api/export-animation-sequence"] = AnimationAuthoringHandlers.exportAnimationSequence,
+	["/api/import-animation-sequence"] = AnimationAuthoringHandlers.importAnimationSequence,
+	["/api/create-animation-template"] = AnimationAuthoringHandlers.createAnimationTemplate,
+	["/api/bake-keyframe-sequence-to-animation"] = AnimationAuthoringHandlers.bakeKeyframeSequenceToAnimation,
 	["/api/capture-screenshot"] = CaptureHandlers.captureScreenshot,
 	["/api/simulate-mouse-input"] = InputHandlers.simulateMouseInput,
 	["/api/simulate-keyboard-input"] = InputHandlers.simulateKeyboardInput,
 	["/api/find-and-replace-in-scripts"] = ScriptHandlers.findAndReplaceInScripts,
 }
+local readOnlyRoutes = {
+	["/api/file-tree"] = true,
+	["/api/search-files"] = true,
+	["/api/place-info"] = true,
+	["/api/services"] = true,
+	["/api/search-objects"] = true,
+	["/api/instance-properties"] = true,
+	["/api/instance-children"] = true,
+	["/api/search-by-property"] = true,
+	["/api/class-info"] = true,
+	["/api/project-structure"] = true,
+	["/api/grep-scripts"] = true,
+	["/api/get-descendants"] = true,
+	["/api/compare-instances"] = true,
+	["/api/get-output-log"] = true,
+	["/api/mass-get-property"] = true,
+	["/api/get-script-source"] = true,
+	["/api/get-attributes"] = true,
+	["/api/get-tags"] = true,
+	["/api/get-tagged"] = true,
+	["/api/get-selection"] = true,
+	["/api/get-playtest-targets"] = true,
+	["/api/get-playtest-output"] = true,
+	["/api/export-build"] = true,
+	["/api/search-materials"] = true,
+	["/api/list-animations"] = true,
+	["/api/validate-animation-rig"] = true,
+	["/api/analyze-animation-rig"] = true,
+	["/api/get-keyframe-sequence"] = true,
+	["/api/export-animation-sequence"] = true,
+	["/api/preview-asset"] = true,
+	["/api/capture-screenshot"] = true,
+}
+local function canHandleRoute(endpoint)
+	local _condition = VARIANT ~= "inspector"
+	if not _condition then
+		local _endpoint = endpoint
+		_condition = readOnlyRoutes[_endpoint] ~= nil
+	end
+	return _condition
+end
 local function processRequest(request)
 	local endpoint = request.endpoint
 	local data = request.data or {}
+	if not canHandleRoute(endpoint) then
+		return {
+			error = `Inspector plugin is read-only and cannot handle route: {endpoint}`,
+		}
+	end
 	local handler = routeMap[endpoint]
 	if handler then
 		return handler(data)
@@ -158,6 +245,34 @@ local function sendResponse(conn, requestId, responseData)
 			}),
 		})
 	end)
+end
+local function getCapabilities()
+	local caps = { "core.read.v1", "plugin.diagnostics.v1", "animation.workflow.v1", "animation.authoring.v1", "rig.analysis.v1" }
+	if VARIANT == "main" then
+		table.insert(caps, "core.write.v1")
+		table.insert(caps, "playtest.orchestration.v1")
+	end
+	return caps
+end
+local function getRoutes()
+	local routes = {}
+	for route in pairs(routeMap) do
+		local routeName = route
+		if canHandleRoute(routeName) then
+			table.insert(routes, routeName)
+		end
+	end
+	return routes
+end
+local function getPluginMetadata()
+	return {
+		pluginVersion = PLUGIN_VERSION,
+		buildHash = BUILD_HASH,
+		protocolVersion = PROTOCOL_VERSION,
+		variant = VARIANT,
+		capabilityCount = #getCapabilities(),
+		routeCount = #getRoutes(),
+	}
 end
 local function getConnectionStatus(connIndex)
 	local conn = State.getConnection(connIndex)
@@ -201,16 +316,54 @@ local function pollForRequests(connIndex)
 		local mcpConnected = data.mcpConnected == true
 		conn.lastHttpOk = true
 		conn.lastMcpOk = mcpConnected
+		local _object = {}
+		local _left = "serverVersion"
+		local _condition = data.serverVersion
+		if _condition == nil then
+			local _result = conn.serverInfo
+			if _result ~= nil then
+				_result = _result.serverVersion
+			end
+			_condition = _result
+		end
+		_object[_left] = _condition
+		local _left_1 = "assignedRole"
+		local _condition_1 = conn.assignedRole
+		if _condition_1 == nil then
+			local _result = conn.serverInfo
+			if _result ~= nil then
+				_result = _result.assignedRole
+			end
+			_condition_1 = _result
+		end
+		_object[_left_1] = _condition_1
+		local _left_2 = "diagnostics"
+		local _condition_2 = data.diagnostics or data.warnings
+		if _condition_2 == nil then
+			local _result = conn.serverInfo
+			if _result ~= nil then
+				_result = _result.diagnostics
+			end
+			_condition_2 = _result
+			if _condition_2 == nil then
+				_condition_2 = {}
+			end
+		end
+		_object[_left_2] = _condition_2
+		conn.serverInfo = _object
+		if connIndex == State.getActiveTabIndex() then
+			UI.updateUIState()
+		end
 		if connIndex == State.getActiveTabIndex() then
 			local el = ui
 			el.step1Dot.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
 			el.step1Label.Text = "HTTP server (OK)"
-			local _condition = mcpConnected
-			if _condition then
+			local _condition_3 = mcpConnected
+			if _condition_3 then
 				local _value = (string.find(el.statusLabel.Text, "Connected"))
-				_condition = not (_value ~= 0 and _value == _value and _value)
+				_condition_3 = not (_value ~= 0 and _value == _value and _value)
 			end
-			if _condition then
+			if _condition_3 then
 				el.statusLabel.Text = "Connected"
 				el.statusLabel.TextColor3 = Color3.fromRGB(34, 197, 94)
 				el.statusIndicator.BackgroundColor3 = Color3.fromRGB(34, 197, 94)
@@ -241,11 +394,11 @@ local function pollForRequests(connIndex)
 					conn.mcpWaitStartTime = tick()
 				end
 				local _exp = tick()
-				local _condition_1 = conn.mcpWaitStartTime
-				if _condition_1 == nil then
-					_condition_1 = tick()
+				local _condition_4 = conn.mcpWaitStartTime
+				if _condition_4 == nil then
+					_condition_4 = tick()
 				end
-				local elapsed = _exp - _condition_1
+				local elapsed = _exp - _condition_4
 				el.troubleshootLabel.Visible = elapsed > 8
 				UI.startPulseAnimation()
 			end
@@ -379,6 +532,13 @@ local function activatePlugin(connIndex)
 					role = detectRole(),
 					pluginReady = true,
 					timestamp = tick(),
+					pluginVersion = PLUGIN_VERSION,
+					protocolVersion = PROTOCOL_VERSION,
+					buildHash = BUILD_HASH,
+					variant = VARIANT,
+					routes = getRoutes(),
+					capabilities = getCapabilities(),
+					readOnly = VARIANT == "inspector",
 				}),
 			})
 		end)
@@ -386,9 +546,19 @@ local function activatePlugin(connIndex)
 			local parseOk, readyData = pcall(function()
 				return HttpService:JSONDecode(readyResult.Body)
 			end)
-			local _value = parseOk and readyData.assignedRole
-			if _value ~= "" and _value then
-				assignedRole = readyData.assignedRole
+			if parseOk then
+				if not conn.isActive then
+					return nil
+				end
+				conn.assignedRole = readyData.assignedRole
+				conn.serverInfo = {
+					serverVersion = readyData.serverVersion,
+					assignedRole = conn.assignedRole,
+					diagnostics = readyData.diagnostics or {},
+				}
+				if idx == State.getActiveTabIndex() then
+					UI.updateUIState()
+				end
 			end
 		end
 	end)
@@ -405,6 +575,8 @@ local function deactivatePlugin(connIndex)
 	end
 	conn.isActive = false
 	conn.lastMcpOk = false
+	conn.assignedRole = nil
+	conn.serverInfo = nil
 	if idx == State.getActiveTabIndex() then
 		UI.updateUIState()
 	end
@@ -478,6 +650,7 @@ return {
 	deactivatePlugin = deactivatePlugin,
 	deactivateAll = deactivateAll,
 	checkForUpdates = checkForUpdates,
+	getPluginMetadata = getPluginMetadata,
 }
 ]]></string>
         </Properties>
@@ -487,6 +660,1054 @@ return {
           <string name="Name">handlers</string>
         </Properties>
         <Item class="ModuleScript" referent="4">
+          <Properties>
+            <string name="Name">AnimationAuthoringHandlers</string>
+            <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.Parent.include.RuntimeLib)
+local HttpService = TS.import(script, script.Parent.Parent.Parent, "node_modules", "@rbxts", "services").HttpService
+local Utils = TS.import(script, script.Parent.Parent, "Utils")
+local Recording = TS.import(script, script.Parent.Parent, "Recording")
+local _binding = Utils
+local getInstanceByPath = _binding.getInstanceByPath
+local getInstancePath = _binding.getInstancePath
+local _binding_1 = Recording
+local beginRecording = _binding_1.beginRecording
+local finishRecording = _binding_1.finishRecording
+local function asRecord(value)
+	local _value = value
+	return if type(_value) == "table" then value else nil
+end
+local function arrayToCFrame(values)
+	local _values = values
+	local _condition = not (type(_values) == "table")
+	if not _condition then
+		_condition = #values ~= 12
+	end
+	if _condition then
+		error("CFrame must be an array of exactly 12 numbers")
+	end
+	for _, value in values do
+		if not (type(value) == "number") then
+			error("CFrame must contain only numbers")
+		end
+	end
+	return CFrame.new(values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], values[9], values[10], values[11], values[12])
+end
+local function serializeCFrame(cf)
+	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+	return { x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 }
+end
+local function parseAnimationPriority(value)
+	if value == nil then
+		return Enum.AnimationPriority.Action, nil
+	end
+	local _value = value
+	local _condition = not (type(_value) == "string")
+	if not _condition then
+		_condition = value == ""
+	end
+	if _condition then
+		return nil, "priority must be an AnimationPriority name"
+	end
+	local priority = Enum.AnimationPriority:FromName(value)
+	if priority == nil then
+		return nil, `Invalid AnimationPriority: {value}`
+	end
+	return priority, nil
+end
+local function parsePoseEasingStyle(value)
+	if value == nil then
+		return nil, nil
+	end
+	local _value = value
+	local _condition = not (type(_value) == "string")
+	if not _condition then
+		_condition = value == ""
+	end
+	if _condition then
+		return nil, "easingStyle must be a PoseEasingStyle name"
+	end
+	local easingStyle = Enum.PoseEasingStyle:FromName(value)
+	if easingStyle == nil then
+		return nil, `Invalid PoseEasingStyle: {value}`
+	end
+	return easingStyle, nil
+end
+local function parsePoseEasingDirection(value)
+	if value == nil then
+		return nil, nil
+	end
+	local _value = value
+	local _condition = not (type(_value) == "string")
+	if not _condition then
+		_condition = value == ""
+	end
+	if _condition then
+		return nil, "easingDirection must be a PoseEasingDirection name"
+	end
+	local easingDirection = Enum.PoseEasingDirection:FromName(value)
+	if easingDirection == nil then
+		return nil, `Invalid PoseEasingDirection: {value}`
+	end
+	return easingDirection, nil
+end
+local function resolveKeyframeSequence(sequencePath)
+	if not (sequencePath ~= "" and sequencePath) then
+		return nil, "sequencePath is required"
+	end
+	local sequence = getInstanceByPath(sequencePath)
+	if not sequence then
+		return nil, `KeyframeSequence not found: {sequencePath}`
+	end
+	if not sequence:IsA("KeyframeSequence") then
+		return nil, `Instance is not a KeyframeSequence: {sequencePath}`
+	end
+	return sequence, nil
+end
+local function resolveKeyframe(keyframePath)
+	if not (keyframePath ~= "" and keyframePath) then
+		return nil, "keyframePath is required"
+	end
+	local keyframe = getInstanceByPath(keyframePath)
+	if not keyframe then
+		return nil, `Keyframe not found: {keyframePath}`
+	end
+	if not keyframe:IsA("Keyframe") then
+		return nil, `Instance is not a Keyframe: {keyframePath}`
+	end
+	return keyframe, nil
+end
+local function resolvePose(posePath)
+	if not (posePath ~= "" and posePath) then
+		return nil, "posePath is required"
+	end
+	local pose = getInstanceByPath(posePath)
+	if not pose then
+		return nil, `Pose not found: {posePath}`
+	end
+	if not pose:IsA("Pose") then
+		return nil, `Instance is not a Pose: {posePath}`
+	end
+	return pose, nil
+end
+local function normalizeCFrameArray(value, path)
+	local _value = value
+	local _condition = not (type(_value) == "table")
+	if not _condition then
+		_condition = #value ~= 12
+	end
+	if _condition then
+		error(`{path} must be an array of exactly 12 numbers`)
+	end
+	local input = value
+	local normalized = {}
+	for i = 0, 11 do
+		local component = input[i + 1]
+		if not (type(component) == "number") then
+			error(`{path} must contain only numbers`)
+		end
+		table.insert(normalized, component)
+	end
+	return normalized
+end
+local function normalizePoseData(value, path)
+	local data = asRecord(value)
+	if not data then
+		error(`{path} must be a table`)
+	end
+	local _name = data.name
+	if not (type(_name) == "string") then
+		error(`{path}.name must be a string`)
+	end
+	local normalized = {
+		name = data.name,
+		cframe = normalizeCFrameArray(data.cframe, `{path}.cframe`),
+		children = {},
+	}
+	if data.weight ~= nil then
+		local _weight = data.weight
+		if not (type(_weight) == "number") then
+			error(`{path}.weight must be a number`)
+		end
+		normalized.weight = data.weight
+	end
+	local style, styleWarning = parsePoseEasingStyle(data.easingStyle)
+	if styleWarning ~= nil then
+		error(`{path}.{styleWarning}`)
+	end
+	if style ~= nil then
+		normalized.easingStyle = style
+	end
+	local direction, directionWarning = parsePoseEasingDirection(data.easingDirection)
+	if directionWarning ~= nil then
+		error(`{path}.{directionWarning}`)
+	end
+	if direction ~= nil then
+		normalized.easingDirection = direction
+	end
+	if data.children ~= nil then
+		local _children = data.children
+		if not (type(_children) == "table") then
+			error(`{path}.children must be an array`)
+		end
+		local children = data.children
+		for i = 0, #children - 1 do
+			local _children_1 = normalized.children
+			local _arg0 = normalizePoseData(children[i + 1], `{path}.children[{i}]`)
+			table.insert(_children_1, _arg0)
+		end
+	end
+	return normalized
+end
+local function normalizeKeyframeData(value, index)
+	local path = `sequenceData.keyframes[{index}]`
+	local data = asRecord(value)
+	if not data then
+		error(`{path} must be a table`)
+	end
+	local _time = data.time
+	if not (type(_time) == "number") then
+		error(`{path}.time must be a number`)
+	end
+	local _condition = data.name ~= nil
+	if _condition then
+		local _name = data.name
+		_condition = not (type(_name) == "string")
+	end
+	if _condition then
+		error(`{path}.name must be a string`)
+	end
+	local _poses = data.poses
+	if not (type(_poses) == "table") then
+		error(`{path}.poses must be an array`)
+	end
+	local poses = {}
+	local rawPoses = data.poses
+	for i = 0, #rawPoses - 1 do
+		local _arg0 = normalizePoseData(rawPoses[i + 1], `{path}.poses[{i}]`)
+		table.insert(poses, _arg0)
+	end
+	return {
+		time = data.time,
+		name = data.name,
+		poses = poses,
+	}
+end
+local function normalizeSequenceData(value)
+	local data = asRecord(value)
+	if not data then
+		error("sequenceData must be a table")
+	end
+	local _name = data.name
+	if not (type(_name) == "string") then
+		error("sequenceData.name must be a string")
+	end
+	local _loop = data.loop
+	if not (type(_loop) == "boolean") then
+		error("sequenceData.loop must be a boolean")
+	end
+	local _priority = data.priority
+	if not (type(_priority) == "string") then
+		error("sequenceData.priority must be an AnimationPriority name")
+	end
+	local _keyframes = data.keyframes
+	if not (type(_keyframes) == "table") then
+		error("sequenceData.keyframes must be an array")
+	end
+	local priority, priorityError = parseAnimationPriority(data.priority)
+	if priorityError ~= nil or priority == nil then
+		local _condition = priorityError
+		if _condition == nil then
+			_condition = "Invalid animation priority"
+		end
+		error(_condition)
+	end
+	local keyframes = {}
+	local rawKeyframes = data.keyframes
+	for i = 0, #rawKeyframes - 1 do
+		local _arg0 = normalizeKeyframeData(rawKeyframes[i + 1], i)
+		table.insert(keyframes, _arg0)
+	end
+	return {
+		name = data.name,
+		loop = data.loop,
+		priority = priority,
+		keyframes = keyframes,
+	}
+end
+local function applyNormalizedPoseData(parent, data)
+	local pose = Instance.new("Pose")
+	pose.Name = data.name
+	pose.CFrame = arrayToCFrame(data.cframe)
+	local _weight = data.weight
+	if type(_weight) == "number" then
+		pose.Weight = data.weight
+	end
+	if data.easingStyle ~= nil then
+		pose.EasingStyle = data.easingStyle
+	end
+	if data.easingDirection ~= nil then
+		pose.EasingDirection = data.easingDirection
+	end
+	pose.Parent = parent
+	for _, child in data.children do
+		applyNormalizedPoseData(pose, child)
+	end
+	return pose
+end
+local function applyPoseData(parent, data)
+	return applyNormalizedPoseData(parent, normalizePoseData(data, "poseData"))
+end
+local function serializePose(pose)
+	local children = {}
+	for _, child in pose:GetChildren() do
+		if child:IsA("Pose") then
+			local _arg0 = serializePose(child)
+			table.insert(children, _arg0)
+		end
+	end
+	return {
+		name = pose.Name,
+		cframe = serializeCFrame(pose.CFrame),
+		weight = pose.Weight,
+		easingStyle = pose.EasingStyle.Name,
+		easingDirection = pose.EasingDirection.Name,
+		children = children,
+	}
+end
+local function serializeKeyframe(keyframe)
+	local poses = {}
+	for _, child in keyframe:GetChildren() do
+		if child:IsA("Pose") then
+			local _arg0 = serializePose(child)
+			table.insert(poses, _arg0)
+		end
+	end
+	return {
+		name = keyframe.Name,
+		time = keyframe.Time,
+		poses = poses,
+	}
+end
+local function serializeSequence(sequence)
+	local keyframes = {}
+	for _, child in sequence:GetChildren() do
+		if child:IsA("Keyframe") then
+			table.insert(keyframes, child)
+		end
+	end
+	table.sort(keyframes, function(a, b)
+		return a.Time < b.Time
+	end)
+	local _object = {
+		name = sequence.Name,
+		loop = sequence.Loop,
+		priority = sequence.Priority.Name,
+	}
+	local _left = "keyframes"
+	-- ▼ ReadonlyArray.map ▼
+	local _newValue = table.create(#keyframes)
+	local _callback = function(keyframe)
+		return serializeKeyframe(keyframe)
+	end
+	for _k, _v in keyframes do
+		_newValue[_k] = _callback(_v, _k - 1, keyframes)
+	end
+	-- ▲ ReadonlyArray.map ▲
+	_object[_left] = _newValue
+	return _object
+end
+local function clearChildren(instance)
+	for _, child in instance:GetChildren() do
+		child:Destroy()
+	end
+end
+local function applySequenceData(sequence, data, nameOverride)
+	clearChildren(sequence)
+	local _condition = nameOverride
+	if _condition == nil then
+		_condition = data.name
+	end
+	sequence.Name = _condition
+	sequence.Loop = data.loop
+	sequence.Priority = data.priority
+	for _, keyframeData in data.keyframes do
+		local keyframe = Instance.new("Keyframe")
+		keyframe.Time = keyframeData.time
+		local _condition_1 = keyframeData.name
+		if _condition_1 == nil then
+			_condition_1 = `Keyframe{keyframeData.time}`
+		end
+		keyframe.Name = _condition_1
+		keyframe.Parent = sequence
+		for _1, poseData in keyframeData.poses do
+			applyNormalizedPoseData(keyframe, poseData)
+		end
+	end
+end
+local function createKeyframeSequence(requestData)
+	local parentPath = requestData.parentPath
+	local _condition = (requestData.name)
+	if _condition == nil then
+		_condition = "KeyframeSequence"
+	end
+	local name = _condition
+	local loop = requestData.loop == true
+	local priority, priorityError = parseAnimationPriority(requestData.priority)
+	if not (parentPath ~= "" and parentPath) then
+		return {
+			error = "parentPath is required",
+		}
+	end
+	if priorityError ~= nil or priority == nil then
+		local _object = {}
+		local _left = "error"
+		local _condition_1 = priorityError
+		if _condition_1 == nil then
+			_condition_1 = "Invalid animation priority"
+		end
+		_object[_left] = _condition_1
+		return _object
+	end
+	local parent = getInstanceByPath(parentPath)
+	if not parent then
+		return {
+			error = `Parent instance not found: {parentPath}`,
+		}
+	end
+	local recordingId = beginRecording(`Create KeyframeSequence {name}`)
+	local success, result = pcall(function()
+		local sequence = Instance.new("KeyframeSequence")
+		sequence.Name = name
+		sequence.Loop = loop
+		sequence.Priority = priority
+		sequence.Parent = parent
+		return {
+			success = true,
+			sequencePath = getInstancePath(sequence),
+			name = sequence.Name,
+			loop = sequence.Loop,
+			priority = sequence.Priority.Name,
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to create KeyframeSequence: {result}`,
+	}
+end
+local function getKeyframeSequence(requestData)
+	local sequence, errorMessage = resolveKeyframeSequence(requestData.sequencePath)
+	if not sequence then
+		return {
+			error = errorMessage,
+		}
+	end
+	return {
+		success = true,
+		sequencePath = getInstancePath(sequence),
+		sequenceData = serializeSequence(sequence),
+	}
+end
+local function setKeyframeSequence(requestData)
+	local sequence, errorMessage = resolveKeyframeSequence(requestData.sequencePath)
+	if not sequence then
+		return {
+			error = errorMessage,
+		}
+	end
+	local validationSuccess, normalizedOrError = pcall(function()
+		return normalizeSequenceData(requestData.sequenceData)
+	end)
+	if not validationSuccess then
+		return {
+			error = `Invalid sequenceData: {normalizedOrError}`,
+		}
+	end
+	local sequenceData = normalizedOrError
+	local recordingId = beginRecording(`Set KeyframeSequence {sequence.Name}`)
+	local success, result = pcall(function()
+		applySequenceData(sequence, sequenceData)
+		return {
+			success = true,
+			sequencePath = getInstancePath(sequence),
+			sequenceData = serializeSequence(sequence),
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to set KeyframeSequence: {result}`,
+	}
+end
+local function addAnimationKeyframe(requestData)
+	local sequence, errorMessage = resolveKeyframeSequence(requestData.sequencePath)
+	if not sequence then
+		return {
+			error = errorMessage,
+		}
+	end
+	local time = requestData.time
+	if not (type(time) == "number") then
+		return {
+			error = "time is required",
+		}
+	end
+	local _condition = (requestData.name)
+	if _condition == nil then
+		_condition = `Keyframe{time}`
+	end
+	local name = _condition
+	local recordingId = beginRecording(`Add Keyframe {name}`)
+	local success, result = pcall(function()
+		local keyframe = Instance.new("Keyframe")
+		keyframe.Name = name
+		keyframe.Time = time
+		keyframe.Parent = sequence
+		return {
+			success = true,
+			sequencePath = getInstancePath(sequence),
+			keyframePath = getInstancePath(keyframe),
+			keyframe = serializeKeyframe(keyframe),
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to add Keyframe: {result}`,
+	}
+end
+local function updateAnimationKeyframe(requestData)
+	local keyframe, errorMessage = resolveKeyframe(requestData.keyframePath)
+	if not keyframe then
+		return {
+			error = errorMessage,
+		}
+	end
+	local updates = requestData.updates
+	if not asRecord(updates) then
+		return {
+			error = "updates are required",
+		}
+	end
+	local recordingId = beginRecording(`Update Keyframe {keyframe.Name}`)
+	local success, result = pcall(function()
+		if updates.name ~= nil then
+			local _name = updates.name
+			if not (type(_name) == "string") then
+				error("updates.name must be a string")
+			end
+			keyframe.Name = updates.name
+		end
+		if updates.time ~= nil then
+			local _time = updates.time
+			if not (type(_time) == "number") then
+				error("updates.time must be a number")
+			end
+			keyframe.Time = updates.time
+		end
+		return {
+			success = true,
+			keyframePath = getInstancePath(keyframe),
+			keyframe = serializeKeyframe(keyframe),
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to update Keyframe: {result}`,
+	}
+end
+local function removeAnimationKeyframe(requestData)
+	local keyframe, errorMessage = resolveKeyframe(requestData.keyframePath)
+	if not keyframe then
+		return {
+			error = errorMessage,
+		}
+	end
+	local keyframePath = getInstancePath(keyframe)
+	local sequencePath = if keyframe.Parent then getInstancePath(keyframe.Parent) else nil
+	local recordingId = beginRecording(`Remove Keyframe {keyframe.Name}`)
+	local success, result = pcall(function()
+		keyframe:Destroy()
+		return {
+			success = true,
+			keyframePath = keyframePath,
+			sequencePath = sequencePath,
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to remove Keyframe: {result}`,
+	}
+end
+local function addAnimationPose(requestData)
+	local keyframe, keyframeError = resolveKeyframe(requestData.keyframePath)
+	if not keyframe then
+		return {
+			error = keyframeError,
+		}
+	end
+	local poseData = requestData.poseData
+	if not asRecord(poseData) then
+		return {
+			error = "poseData is required",
+		}
+	end
+	local parent = keyframe
+	local parentPosePath = requestData.parentPosePath
+	if parentPosePath ~= nil and parentPosePath ~= "" then
+		local parentPose, poseError = resolvePose(parentPosePath)
+		if not parentPose then
+			return {
+				error = poseError,
+			}
+		end
+		if not parentPose:IsDescendantOf(keyframe) then
+			return {
+				error = "parentPosePath must be a descendant of keyframePath",
+			}
+		end
+		parent = parentPose
+	end
+	local _condition = poseData.name
+	if _condition == nil then
+		_condition = "Pose"
+	end
+	local recordingId = beginRecording(`Add Pose {_condition}`)
+	local success, result = pcall(function()
+		local pose = applyPoseData(parent, poseData)
+		return {
+			success = true,
+			keyframePath = getInstancePath(keyframe),
+			parentPath = getInstancePath(parent),
+			posePath = getInstancePath(pose),
+			poseData = serializePose(pose),
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to add Pose: {result}`,
+	}
+end
+local function updateAnimationPose(requestData)
+	local pose, errorMessage = resolvePose(requestData.posePath)
+	if not pose then
+		return {
+			error = errorMessage,
+		}
+	end
+	local updates = requestData.updates
+	if not asRecord(updates) then
+		return {
+			error = "updates are required",
+		}
+	end
+	local recordingId = beginRecording(`Update Pose {pose.Name}`)
+	local warnings = {}
+	local success, result = pcall(function()
+		if updates.name ~= nil then
+			local _name = updates.name
+			if not (type(_name) == "string") then
+				error("updates.name must be a string")
+			end
+			pose.Name = updates.name
+		end
+		if updates.cframe ~= nil then
+			pose.CFrame = arrayToCFrame(updates.cframe)
+		end
+		if updates.weight ~= nil then
+			local _weight = updates.weight
+			if not (type(_weight) == "number") then
+				error("updates.weight must be a number")
+			end
+			pose.Weight = updates.weight
+		end
+		local style, styleWarning = parsePoseEasingStyle(updates.easingStyle)
+		if style ~= nil then
+			pose.EasingStyle = style
+		elseif styleWarning ~= nil then
+			table.insert(warnings, styleWarning)
+		end
+		local direction, directionWarning = parsePoseEasingDirection(updates.easingDirection)
+		if direction ~= nil then
+			pose.EasingDirection = direction
+		elseif directionWarning ~= nil then
+			table.insert(warnings, directionWarning)
+		end
+		return {
+			success = true,
+			posePath = getInstancePath(pose),
+			poseData = serializePose(pose),
+			warnings = warnings,
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to update Pose: {result}`,
+	}
+end
+local function removeAnimationPose(requestData)
+	local pose, errorMessage = resolvePose(requestData.posePath)
+	if not pose then
+		return {
+			error = errorMessage,
+		}
+	end
+	local posePath = getInstancePath(pose)
+	local parentPath = if pose.Parent then getInstancePath(pose.Parent) else nil
+	local recordingId = beginRecording(`Remove Pose {pose.Name}`)
+	local success, result = pcall(function()
+		pose:Destroy()
+		return {
+			success = true,
+			posePath = posePath,
+			parentPath = parentPath,
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to remove Pose: {result}`,
+	}
+end
+local function exportAnimationSequence(requestData)
+	return getKeyframeSequence(requestData)
+end
+local function importAnimationSequence(requestData)
+	local parentPath = requestData.parentPath
+	local name = requestData.name
+	if not (parentPath ~= "" and parentPath) then
+		return {
+			error = "parentPath is required",
+		}
+	end
+	local validationSuccess, normalizedOrError = pcall(function()
+		return normalizeSequenceData(requestData.sequenceData)
+	end)
+	if not validationSuccess then
+		return {
+			error = `Invalid sequenceData: {normalizedOrError}`,
+		}
+	end
+	local sequenceData = normalizedOrError
+	local parent = getInstanceByPath(parentPath)
+	if not parent then
+		return {
+			error = `Parent instance not found: {parentPath}`,
+		}
+	end
+	local _condition = name
+	if _condition == nil then
+		_condition = sequenceData.name
+		if _condition == nil then
+			_condition = "KeyframeSequence"
+		end
+	end
+	local recordingId = beginRecording(`Import KeyframeSequence {_condition}`)
+	local createdSequence
+	local success, result = pcall(function()
+		local sequence = Instance.new("KeyframeSequence")
+		createdSequence = sequence
+		applySequenceData(sequence, sequenceData, name)
+		sequence.Parent = parent
+		return {
+			success = true,
+			sequencePath = getInstancePath(sequence),
+			sequenceData = serializeSequence(sequence),
+		}
+	end)
+	if not success and createdSequence then
+		pcall(function()
+			createdSequence:Destroy()
+		end)
+	end
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to import KeyframeSequence: {result}`,
+	}
+end
+local function identityCFrame()
+	return serializeCFrame(CFrame.new())
+end
+local function translatedCFrame(x, y, z)
+	return serializeCFrame(CFrame.new(x, y, z))
+end
+local function rotatedCFrame(x, y, z)
+	return serializeCFrame(CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)))
+end
+local function makeTemplateData(templateName, createdName)
+	local template = string.lower(templateName)
+	local _condition = createdName
+	if _condition == nil then
+		_condition = `{templateName}Template`
+	end
+	local name = _condition
+	local identity = identityCFrame()
+	if template == "idle" then
+		return {
+			name = name,
+			loop = true,
+			priority = "Idle",
+			keyframes = { {
+				time = 0,
+				name = "Start",
+				poses = {},
+			}, {
+				time = 1,
+				name = "End",
+				poses = {},
+			} },
+		}
+	end
+	if template == "wave" then
+		return {
+			name = name,
+			loop = false,
+			priority = "Action",
+			keyframes = { {
+				time = 0,
+				name = "Start",
+				poses = { {
+					name = "RightShoulder",
+					cframe = identity,
+					children = {},
+				} },
+			}, {
+				time = 0.35,
+				name = "Raise",
+				poses = { {
+					name = "RightShoulder",
+					cframe = rotatedCFrame(0, 0, -70),
+					children = {},
+				} },
+			}, {
+				time = 0.7,
+				name = "WaveOut",
+				poses = { {
+					name = "RightShoulder",
+					cframe = rotatedCFrame(0, 0, -45),
+					children = {},
+				} },
+			}, {
+				time = 1.05,
+				name = "WaveIn",
+				poses = { {
+					name = "RightShoulder",
+					cframe = rotatedCFrame(0, 0, -80),
+					children = {},
+				} },
+			}, {
+				time = 1.4,
+				name = "End",
+				poses = { {
+					name = "RightShoulder",
+					cframe = identity,
+					children = {},
+				} },
+			} },
+		}
+	end
+	if template == "bounce" then
+		return {
+			name = name,
+			loop = true,
+			priority = "Movement",
+			keyframes = { {
+				time = 0,
+				name = "Down",
+				poses = { {
+					name = "Root",
+					cframe = translatedCFrame(0, -0.15, 0),
+					children = {},
+				} },
+			}, {
+				time = 0.3,
+				name = "Up",
+				poses = { {
+					name = "Root",
+					cframe = translatedCFrame(0, 0.25, 0),
+					children = {},
+				} },
+			}, {
+				time = 0.6,
+				name = "Down",
+				poses = { {
+					name = "Root",
+					cframe = translatedCFrame(0, -0.15, 0),
+					children = {},
+				} },
+			} },
+		}
+	end
+	if template == "rotate" then
+		return {
+			name = name,
+			loop = true,
+			priority = "Action",
+			keyframes = { {
+				time = 0,
+				name = "Start",
+				poses = { {
+					name = "Root",
+					cframe = identity,
+					children = {},
+				} },
+			}, {
+				time = 0.5,
+				name = "HalfTurn",
+				poses = { {
+					name = "Root",
+					cframe = rotatedCFrame(0, 180, 0),
+					children = {},
+				} },
+			}, {
+				time = 1,
+				name = "FullTurn",
+				poses = { {
+					name = "Root",
+					cframe = rotatedCFrame(0, 360, 0),
+					children = {},
+				} },
+			} },
+		}
+	end
+	if template == "walk_starter" then
+		return {
+			name = name,
+			loop = true,
+			priority = "Movement",
+			keyframes = { {
+				time = 0,
+				name = "LeftStep",
+				poses = {},
+			}, {
+				time = 0.5,
+				name = "RightStep",
+				poses = {},
+			}, {
+				time = 1,
+				name = "LeftStep",
+				poses = {},
+			} },
+		}
+	end
+	return nil
+end
+local function createAnimationTemplate(requestData)
+	local parentPath = requestData.parentPath
+	local templateName = requestData.templateName
+	if not (parentPath ~= "" and parentPath) or not (templateName ~= "" and templateName) then
+		return {
+			error = "parentPath and templateName are required",
+		}
+	end
+	local sequenceData = makeTemplateData(templateName, requestData.name)
+	if not sequenceData then
+		return {
+			error = `Unsupported animation template: {templateName}`,
+		}
+	end
+	return importAnimationSequence({
+		parentPath = parentPath,
+		sequenceData = sequenceData,
+		name = requestData.name,
+	})
+end
+local function bakeKeyframeSequenceToAnimation(requestData)
+	local sequence, sequenceError = resolveKeyframeSequence(requestData.sequencePath)
+	if not sequence then
+		return {
+			error = sequenceError,
+		}
+	end
+	local parentPath = requestData.parentPath
+	if not (parentPath ~= "" and parentPath) then
+		return {
+			error = "parentPath is required",
+		}
+	end
+	local parent = getInstanceByPath(parentPath)
+	if not parent then
+		return {
+			error = `Parent instance not found: {parentPath}`,
+		}
+	end
+	local _condition = (requestData.name)
+	if _condition == nil then
+		_condition = `{sequence.Name}Animation`
+	end
+	local name = _condition
+	local sequenceData = serializeSequence(sequence)
+	local recordingId = beginRecording(`Bake KeyframeSequence {sequence.Name}`)
+	local success, result = pcall(function()
+		local animation = Instance.new("Animation")
+		animation.Name = name
+		animation:SetAttribute("SourceKeyframeSequence", getInstancePath(sequence))
+		animation:SetAttribute("SequenceData", HttpService:JSONEncode(sequenceData))
+		animation.Parent = parent
+		return {
+			success = true,
+			sequencePath = getInstancePath(sequence),
+			animationPath = getInstancePath(animation),
+			name = animation.Name,
+			sequenceData = sequenceData,
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to bake KeyframeSequence: {result}`,
+	}
+end
+return {
+	arrayToCFrame = arrayToCFrame,
+	serializeCFrame = serializeCFrame,
+	applyPoseData = applyPoseData,
+	serializePose = serializePose,
+	serializeSequence = serializeSequence,
+	createKeyframeSequence = createKeyframeSequence,
+	getKeyframeSequence = getKeyframeSequence,
+	setKeyframeSequence = setKeyframeSequence,
+	addAnimationKeyframe = addAnimationKeyframe,
+	updateAnimationKeyframe = updateAnimationKeyframe,
+	removeAnimationKeyframe = removeAnimationKeyframe,
+	addAnimationPose = addAnimationPose,
+	updateAnimationPose = updateAnimationPose,
+	removeAnimationPose = removeAnimationPose,
+	exportAnimationSequence = exportAnimationSequence,
+	importAnimationSequence = importAnimationSequence,
+	createAnimationTemplate = createAnimationTemplate,
+	bakeKeyframeSequenceToAnimation = bakeKeyframeSequenceToAnimation,
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="5">
           <Properties>
             <string name="Name">AnimationHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -1185,7 +2406,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="5">
+        <Item class="ModuleScript" referent="6">
           <Properties>
             <string name="Name">AssetHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -1471,7 +2692,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="6">
+        <Item class="ModuleScript" referent="7">
           <Properties>
             <string name="Name">BuildHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2036,7 +3257,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="7">
+        <Item class="ModuleScript" referent="8">
           <Properties>
             <string name="Name">CaptureHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2202,7 +3423,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="8">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">InputHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2356,7 +3577,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">InstanceHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2863,7 +4084,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">MetadataHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -3446,7 +4667,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">PropertyHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -3698,7 +4919,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">QueryHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -4725,7 +5946,205 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
+          <Properties>
+            <string name="Name">RigAnalysisHandlers</string>
+            <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.Parent.include.RuntimeLib)
+local Utils = TS.import(script, script.Parent.Parent, "Utils")
+local _binding = Utils
+local getInstanceByPath = _binding.getInstanceByPath
+local getInstancePath = _binding.getInstancePath
+local function findFirstDescendantWhichIsA(root, className)
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA(className) then
+			return descendant
+		end
+	end
+	return nil
+end
+local function resolveRigRoot(target)
+	local owner
+	local animator
+	local root = target
+	if target:IsA("Model") then
+		local humanoid = findFirstDescendantWhichIsA(target, "Humanoid")
+		local controller = findFirstDescendantWhichIsA(target, "AnimationController")
+		local existingAnimator = findFirstDescendantWhichIsA(target, "Animator")
+		owner = humanoid or controller
+		animator = if owner then owner:FindFirstChildOfClass("Animator") else existingAnimator
+	elseif target:IsA("Humanoid") or target:IsA("AnimationController") then
+		owner = target
+		animator = target:FindFirstChildOfClass("Animator")
+		if target.Parent then
+			root = target.Parent
+		end
+	elseif target:IsA("Animator") then
+		animator = target
+		local parent = target.Parent
+		if parent and (parent:IsA("Humanoid") or parent:IsA("AnimationController")) then
+			owner = parent
+			if parent.Parent then
+				root = parent.Parent
+			end
+		elseif parent then
+			root = parent
+		end
+	end
+	return {
+		target = target,
+		root = root,
+		owner = owner,
+		animator = animator,
+	}
+end
+local function collectMotor6D(root)
+	local joints = {}
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("Motor6D") then
+			local _arg0 = {
+				name = descendant.Name,
+				path = getInstancePath(descendant),
+				part0 = if descendant.Part0 then getInstancePath(descendant.Part0) else nil,
+				part1 = if descendant.Part1 then getInstancePath(descendant.Part1) else nil,
+			}
+			table.insert(joints, _arg0)
+		end
+	end
+	return joints
+end
+local function classifyRig(jointNames)
+	if jointNames["Left Shoulder"] and jointNames["Right Shoulder"] and jointNames["Left Hip"] and jointNames["Right Hip"] then
+		return "R6"
+	end
+	if jointNames.LeftShoulder and jointNames.RightShoulder and jointNames.Waist then
+		return "R15"
+	end
+	return "custom"
+end
+local function collectPoseNames(sequence)
+	local poseNames = {}
+	local seen = {}
+	local function visitPose(pose)
+		if not seen[pose.Name] then
+			seen[pose.Name] = true
+			local _name = pose.Name
+			table.insert(poseNames, _name)
+		end
+		for _, child in pose:GetChildren() do
+			if child:IsA("Pose") then
+				visitPose(child)
+			end
+		end
+	end
+	for _, keyframe in sequence:GetChildren() do
+		if keyframe:IsA("Keyframe") then
+			for _1, child in keyframe:GetChildren() do
+				if child:IsA("Pose") then
+					visitPose(child)
+				end
+			end
+		end
+	end
+	return poseNames
+end
+local function analyzeCompatibility(jointNames, jointNameList, jointCount, sequencePath)
+	local missingPoseNames = {}
+	local extraPoseNames = {}
+	local warnings = {}
+	local invalidSequence = false
+	if sequencePath ~= nil and sequencePath ~= "" then
+		local sequence = getInstanceByPath(sequencePath)
+		if not sequence then
+			invalidSequence = true
+			local _arg0 = `KeyframeSequence not found: {sequencePath}`
+			table.insert(warnings, _arg0)
+		elseif not sequence:IsA("KeyframeSequence") then
+			invalidSequence = true
+			local _arg0 = `Instance is not a KeyframeSequence: {sequencePath}`
+			table.insert(warnings, _arg0)
+		else
+			local poseNames = collectPoseNames(sequence)
+			local poseNameLookup = {}
+			for _, poseName in poseNames do
+				poseNameLookup[poseName] = true
+				if not jointNames[poseName] then
+					table.insert(extraPoseNames, poseName)
+				end
+			end
+			for _, jointName in jointNameList do
+				if not poseNameLookup[jointName] then
+					table.insert(missingPoseNames, jointName)
+				end
+			end
+		end
+	end
+	local matchedJointCount = math.max(0, jointCount - #missingPoseNames)
+	local comparedNameCount = matchedJointCount + #missingPoseNames + #extraPoseNames
+	local score = if sequencePath ~= nil and sequencePath ~= "" then if invalidSequence then 0 elseif comparedNameCount > 0 then matchedJointCount / comparedNameCount else 0 elseif jointCount > 0 then 1 else 0
+	return {
+		score = score,
+		missingPoseNames = missingPoseNames,
+		extraPoseNames = extraPoseNames,
+		warnings = warnings,
+	}
+end
+local function analyzeAnimationRig(requestData)
+	local rigPath = requestData.rigPath
+	local sequencePath = requestData.sequencePath
+	if not (rigPath ~= "" and rigPath) then
+		return {
+			error = "rigPath is required",
+		}
+	end
+	local target = getInstanceByPath(rigPath)
+	if not target then
+		return {
+			error = `Rig target not found: {rigPath}`,
+		}
+	end
+	local resolved = resolveRigRoot(target)
+	local joints = collectMotor6D(resolved.root)
+	local jointNames = {}
+	local jointNameList = {}
+	for _, joint in joints do
+		local jointName = joint.name
+		if not jointNames[jointName] then
+			jointNames[jointName] = true
+			table.insert(jointNameList, jointName)
+		end
+	end
+	local compatibility = analyzeCompatibility(jointNames, jointNameList, #joints, sequencePath)
+	local warnings = compatibility.warnings
+	if #joints == 0 then
+		table.insert(warnings, "No Motor6D joints found")
+	end
+	return {
+		success = true,
+		rigPath = getInstancePath(resolved.root),
+		requestedPath = getInstancePath(target),
+		rigType = classifyRig(jointNames),
+		motor6DCount = #joints,
+		joints = joints,
+		ownerPath = if resolved.owner then getInstancePath(resolved.owner) else nil,
+		animatorPath = if resolved.animator then getInstancePath(resolved.animator) else nil,
+		recommendedTarget = getInstancePath(resolved.root),
+		sequencePath = if sequencePath ~= nil and sequencePath ~= "" then sequencePath else nil,
+		compatibility = {
+			score = compatibility.score,
+			missingPoseNames = compatibility.missingPoseNames,
+			extraPoseNames = compatibility.extraPoseNames,
+		},
+		warnings = warnings,
+	}
+end
+return {
+	analyzeAnimationRig = analyzeAnimationRig,
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">ScriptHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5421,7 +6840,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">TestHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5536,6 +6955,8 @@ end
 local function startPlaytest(requestData)
 	local mode = requestData.mode
 	local numPlayers = requestData.numPlayers
+	local waitForTargets = requestData.waitForTargets
+	local timeout = requestData.timeout
 	if mode ~= "play" and mode ~= "run" then
 		return {
 			error = 'mode must be "play" or "run"',
@@ -5612,6 +7033,30 @@ local function startPlaytest(requestData)
 	return {
 		success = true,
 		message = msg,
+		waitForTargets = waitForTargets,
+		timeout = timeout,
+	}
+end
+local function waitForPlaytestTargets(requestData)
+	local targets = requestData.targets
+	local _condition = (requestData.timeout)
+	if _condition == nil then
+		_condition = 20
+	end
+	local timeout = _condition
+	return {
+		success = true,
+		targets = targets or {},
+		timeout = timeout,
+		message = "Target readiness is tracked by the MCP server instance registry.",
+	}
+end
+local function getPlaytestTargets(_requestData)
+	return {
+		success = true,
+		role = if game:GetService("RunService"):IsServer() then "server" else "client",
+		isRunning = testRunning,
+		outputCount = #outputBuffer,
 	}
 end
 local function stopPlaytest(_requestData)
@@ -5728,6 +7173,8 @@ local function characterNavigation(requestData)
 end
 return {
 	startPlaytest = startPlaytest,
+	waitForPlaytestTargets = waitForPlaytestTargets,
+	getPlaytestTargets = getPlaytestTargets,
 	stopPlaytest = stopPlaytest,
 	getPlaytestOutput = getPlaytestOutput,
 	characterNavigation = characterNavigation,
@@ -5736,7 +7183,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Recording</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5766,7 +7213,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">State</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5792,6 +7239,8 @@ local function createConnection(port)
 		mcpWaitStartTime = nil,
 		isPolling = false,
 		heartbeatConnection = nil,
+		assignedRole = nil,
+		serverInfo = nil,
 	}
 end
 local connections = { createConnection(BASE_PORT) }
@@ -5862,7 +7311,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">UI</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -6081,6 +7530,44 @@ local function updateTabLabel(connIndex)
 	if conn and tb and tb.label then
 		tb.label.Text = tostring(conn.port)
 	end
+end
+local function formatDiagnostics(conn)
+	local info = conn.serverInfo
+	if not info then
+		return ""
+	end
+	local _result = info
+	if _result ~= nil then
+		_result = _result.assignedRole
+	end
+	local _condition = _result
+	if _condition == nil then
+		_condition = "?"
+	end
+	local assigned = _condition
+	local _result_1 = info
+	if _result_1 ~= nil then
+		_result_1 = _result_1.serverVersion
+	end
+	local _condition_1 = _result_1
+	if _condition_1 == nil then
+		_condition_1 = "?"
+	end
+	local serverVersion = _condition_1
+	local lines = { `role: {assigned}`, `server: {serverVersion}`, `plugin: {State.CURRENT_VERSION}` }
+	local _result_2 = info
+	if _result_2 ~= nil then
+		_result_2 = _result_2.diagnostics
+	end
+	local _condition_2 = _result_2
+	if _condition_2 == nil then
+		_condition_2 = {}
+	end
+	for _, diagnostic in _condition_2 do
+		local _arg0 = `{diagnostic.severity}: {diagnostic.message}`
+		table.insert(lines, _arg0)
+	end
+	return table.concat(lines, "\n")
 end
 local function init(pluginRef)
 	local CURRENT_VERSION = State.CURRENT_VERSION
@@ -6378,6 +7865,30 @@ local function init(pluginRef)
 	troubleshootLabel.TextXAlignment = Enum.TextXAlignment.Left
 	troubleshootLabel.LayoutOrder = 4
 	troubleshootLabel.Parent = card
+	local diagnosticsLabel = Instance.new("TextLabel")
+	diagnosticsLabel.Size = UDim2.new(1, 0, 0, 0)
+	diagnosticsLabel.AutomaticSize = Enum.AutomaticSize.Y
+	diagnosticsLabel.BackgroundTransparency = 1
+	diagnosticsLabel.TextWrapped = true
+	diagnosticsLabel.Visible = false
+	diagnosticsLabel.Text = ""
+	diagnosticsLabel.TextColor3 = C.yellow
+	diagnosticsLabel.TextSize = 9
+	diagnosticsLabel.Font = Enum.Font.GothamMedium
+	diagnosticsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	diagnosticsLabel.LayoutOrder = 5
+	diagnosticsLabel.Parent = card
+	local copyDiagnosticsButton = Instance.new("TextButton")
+	copyDiagnosticsButton.Size = UDim2.new(1, 0, 0, 24)
+	copyDiagnosticsButton.BackgroundColor3 = C.surface
+	copyDiagnosticsButton.BorderSizePixel = 0
+	copyDiagnosticsButton.Text = "Copy Diagnostics"
+	copyDiagnosticsButton.TextColor3 = C.label
+	copyDiagnosticsButton.TextSize = 10
+	copyDiagnosticsButton.Font = Enum.Font.GothamBold
+	copyDiagnosticsButton.Visible = false
+	copyDiagnosticsButton.LayoutOrder = 6
+	copyDiagnosticsButton.Parent = card
 	local connectButton = Instance.new("TextButton")
 	connectButton.Size = UDim2.new(1, 0, 0, 28)
 	connectButton.BackgroundColor3 = C.surface
@@ -6387,7 +7898,7 @@ local function init(pluginRef)
 	connectButton.TextColor3 = C.white
 	connectButton.TextSize = 11
 	connectButton.Font = Enum.Font.GothamBold
-	connectButton.LayoutOrder = 5
+	connectButton.LayoutOrder = 7
 	connectButton.Parent = card
 	local connectCorner = Instance.new("UICorner")
 	connectCorner.CornerRadius = CORNER
@@ -6443,6 +7954,8 @@ local function init(pluginRef)
 		step3Dot = step3Dot,
 		step3Label = step3Label,
 		troubleshootLabel = troubleshootLabel,
+		diagnosticsLabel = diagnosticsLabel,
+		copyDiagnosticsButton = copyDiagnosticsButton,
 		updateBanner = updateBanner,
 		updateBannerText = updateBannerText,
 		tabBar = tabBar,
@@ -6456,6 +7969,9 @@ function updateUIState()
 	end
 	local el = elements
 	if not conn.isActive then
+		el.diagnosticsLabel.Visible = false
+		el.diagnosticsLabel.Text = ""
+		el.copyDiagnosticsButton.Visible = false
 		el.statusLabel.Text = "Disconnected"
 		el.statusLabel.TextColor3 = C.muted
 		el.statusIndicator.BackgroundColor3 = C.red
@@ -6483,6 +7999,10 @@ function updateUIState()
 	end
 	el.urlInput.TextEditable = false
 	el.urlInput.BackgroundColor3 = C.card
+	local diagnosticsText = formatDiagnostics(conn)
+	el.diagnosticsLabel.Visible = diagnosticsText ~= ""
+	el.diagnosticsLabel.Text = diagnosticsText
+	el.copyDiagnosticsButton.Visible = diagnosticsText ~= ""
 	if conn.lastHttpOk and conn.lastMcpOk then
 		el.statusLabel.Text = "Connected"
 		el.statusLabel.TextColor3 = Color3.fromRGB(34, 197, 94)
@@ -6582,7 +8102,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Utils</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -7112,11 +8632,11 @@ return {
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="22">
+    <Item class="Folder" referent="24">
       <Properties>
         <string name="Name">include</string>
       </Properties>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Promise</string>
           <string name="Source"><![CDATA[--[[
@@ -9190,7 +10710,7 @@ return Promise
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">RuntimeLib</string>
           <string name="Source"><![CDATA[local Promise = require(script.Parent.Promise)
@@ -9457,15 +10977,15 @@ return TS
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="23">
+    <Item class="Folder" referent="25">
       <Properties>
         <string name="Name">node_modules</string>
       </Properties>
-      <Item class="Folder" referent="24">
+      <Item class="Folder" referent="26">
         <Properties>
           <string name="Name">@rbxts</string>
         </Properties>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">services</string>
           <string name="Source"><![CDATA[return setmetatable({}, {
