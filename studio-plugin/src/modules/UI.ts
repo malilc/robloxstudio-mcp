@@ -637,12 +637,12 @@ function updateUIState() {
 	const conn = State.getActiveConnection();
 	if (!conn) return;
 	const el = elements;
-	const diagnosticsText = formatDiagnostics(conn);
-	el.diagnosticsLabel.Visible = diagnosticsText !== "";
-	el.diagnosticsLabel.Text = diagnosticsText;
-	el.copyDiagnosticsButton.Visible = diagnosticsText !== "";
 
 	if (!conn.isActive) {
+		el.diagnosticsLabel.Visible = false;
+		el.diagnosticsLabel.Text = "";
+		el.copyDiagnosticsButton.Visible = false;
+
 		el.statusLabel.Text = "Disconnected";
 		el.statusLabel.TextColor3 = C.muted;
 		el.statusIndicator.BackgroundColor3 = C.red;
@@ -669,6 +669,10 @@ function updateUIState() {
 	if (!buttonHover) setButtonDisconnect(el.connectButton, el.connectStroke);
 	el.urlInput.TextEditable = false;
 	el.urlInput.BackgroundColor3 = C.card;
+	const diagnosticsText = formatDiagnostics(conn);
+	el.diagnosticsLabel.Visible = diagnosticsText !== "";
+	el.diagnosticsLabel.Text = diagnosticsText;
+	el.copyDiagnosticsButton.Visible = diagnosticsText !== "";
 
 	if (conn.lastHttpOk && conn.lastMcpOk) {
 		el.statusLabel.Text = "Connected";

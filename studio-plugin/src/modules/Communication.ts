@@ -366,6 +366,7 @@ function activatePlugin(connIndex?: number) {
 		if (readyOk && readyResult.Success) {
 			const [parseOk, readyData] = pcall(() => HttpService.JSONDecode(readyResult.Body) as ReadyResponse);
 			if (parseOk) {
+				if (!conn.isActive) return;
 				conn.serverInfo = {
 					serverVersion: readyData.serverVersion,
 					assignedRole: readyData.assignedRole,
@@ -373,6 +374,9 @@ function activatePlugin(connIndex?: number) {
 				};
 				if (readyData.assignedRole) {
 					assignedRole = readyData.assignedRole;
+				}
+				if (idx === State.getActiveTabIndex()) {
+					UI.updateUIState();
 				}
 			}
 		}
@@ -386,6 +390,7 @@ function deactivatePlugin(connIndex?: number) {
 
 	conn.isActive = false;
 	conn.lastMcpOk = false;
+	conn.serverInfo = undefined;
 
 	if (idx === State.getActiveTabIndex()) UI.updateUIState();
 	UI.updateTabDot(idx);
