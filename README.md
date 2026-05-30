@@ -37,7 +37,7 @@ Plugin shows "Connected" when ready.
 
 ### Compatibility diagnostics
 
-The server and Studio plugin exchange version, build, route, and capability metadata. If Studio loaded an old plugin, a duplicate backup plugin, or the read-only inspector plugin for a write tool, the server returns a specific guided error instead of a generic route failure.
+The server and Studio plugin exchange version, build, route, and capability metadata. Capability-gated route mismatches, duplicate or stale plugins, and health warnings produce specific guided errors instead of generic route failures.
 
 <details>
 <summary>Other MCP clients (Claude Desktop, Cursor, etc.)</summary>
@@ -92,7 +92,7 @@ preview_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.W
 
 ### Animation authoring workflow
 
-Use `create_keyframe_sequence` to create animation data, then add or update keyframes and poses with the keyframe/pose mutation tools. Use `analyze_animation_rig` to compare the sequence with a target rig, and `preview_animation` to validate motion in edit mode or against a connected playtest target.
+Use `create_keyframe_sequence` to create animation data, then add or update keyframes and poses with the keyframe/pose mutation tools. Use `analyze_animation_rig` to compare the sequence with a target rig, `bake_keyframe_sequence_to_animation` to create a previewable Animation, and `preview_animation` to validate motion in edit mode or against a connected playtest target.
 
 ### Smoke testing
 
