@@ -259,9 +259,17 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
       bridge.updateInstanceActivity(instanceId);
     }
 
+    const instances = bridge.getInstances();
+    const warnings = diagnosePluginInstances(instances);
+    const pollMetadata = {
+      serverVersion: serverConfig?.version ?? '0.0.0',
+      warnings,
+      diagnostics: warnings,
+    };
+
     let callerRole = 'edit';
     if (instanceId) {
-      const inst = bridge.getInstances().find(i => i.instanceId === instanceId);
+      const inst = instances.find(i => i.instanceId === instanceId);
       if (inst) {
         callerRole = inst.role;
       }
@@ -272,7 +280,8 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
         error: 'MCP server not connected',
         pluginConnected: isPluginConnected(),
         mcpConnected: false,
-        request: null
+        request: null,
+        ...pollMetadata,
       });
       return;
     }
@@ -284,14 +293,16 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
         requestId: pendingRequest.requestId,
         mcpConnected: true,
         pluginConnected: isPluginConnected(),
-        proxyInstanceCount: proxyInstances.size
+        proxyInstanceCount: proxyInstances.size,
+        ...pollMetadata,
       });
     } else {
       res.json({
         request: null,
         mcpConnected: true,
         pluginConnected: isPluginConnected(),
-        proxyInstanceCount: proxyInstances.size
+        proxyInstanceCount: proxyInstances.size,
+        ...pollMetadata,
       });
     }
   });

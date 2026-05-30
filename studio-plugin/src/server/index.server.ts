@@ -24,10 +24,16 @@ elements.connectButton.Activated.Connect(() => {
 elements.copyDiagnosticsButton.Activated.Connect(() => {
 	const conn = State.getActiveConnection();
 	if (!conn) return;
+	const metadata = Communication.getPluginMetadata();
 	const diagnostics = {
 		serverUrl: conn.serverUrl,
 		serverInfo: conn.serverInfo,
 		pluginVersion: State.CURRENT_VERSION,
+		buildHash: metadata.buildHash,
+		protocolVersion: metadata.protocolVersion,
+		variant: metadata.variant,
+		capabilityCount: metadata.capabilityCount,
+		routeCount: metadata.routeCount,
 	};
 	print(`[MCP diagnostics] ${HttpService.JSONEncode(diagnostics)}`);
 });

@@ -46,6 +46,9 @@ export interface PollResponse {
 	mcpConnected: boolean;
 	request?: RequestPayload;
 	requestId?: string;
+	serverVersion?: string;
+	diagnostics?: PluginDiagnostic[];
+	warnings?: PluginDiagnostic[];
 }
 
 export interface ReadyResponse {

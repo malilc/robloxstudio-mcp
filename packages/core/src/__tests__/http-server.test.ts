@@ -220,6 +220,39 @@ describe('HTTP Server', () => {
         pluginConnected: true
       });
     });
+
+    test('/poll reports server version and current diagnostics', async () => {
+      app = createHttpServer(tools, bridge, undefined, {
+        name: 'robloxstudio-mcp',
+        version: '2.7.1',
+        tools: [],
+      });
+      await request(app).post('/ready').send({
+        instanceId: 'main-1',
+        role: 'edit',
+        variant: 'main',
+        protocolVersion: 1,
+        capabilities: ['core.write.v1'],
+      }).expect(200);
+      await request(app).post('/ready').send({
+        instanceId: 'main-2',
+        role: 'edit',
+        variant: 'main',
+        protocolVersion: 1,
+        capabilities: ['core.write.v1'],
+      }).expect(200);
+      app.setMCPServerActive(true);
+
+      const response = await request(app)
+        .get('/poll?instanceId=main-1')
+        .expect(200);
+
+      expect(response.body.serverVersion).toBe('2.7.1');
+      expect(response.body.diagnostics).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'duplicate_plugin_instances' }),
+      ]));
+      expect(response.body.warnings).toEqual(response.body.diagnostics);
+    });
   });
 
   describe('Response Handling', () => {

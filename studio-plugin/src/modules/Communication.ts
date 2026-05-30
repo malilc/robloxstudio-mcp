@@ -108,9 +108,47 @@ const routeMap: Record<string, Handler> = {
 	"/api/find-and-replace-in-scripts": ScriptHandlers.findAndReplaceInScripts,
 };
 
+const readOnlyRoutes = new Set<string>([
+	"/api/file-tree",
+	"/api/search-files",
+	"/api/place-info",
+	"/api/services",
+	"/api/search-objects",
+	"/api/instance-properties",
+	"/api/instance-children",
+	"/api/search-by-property",
+	"/api/class-info",
+	"/api/project-structure",
+	"/api/grep-scripts",
+	"/api/get-descendants",
+	"/api/compare-instances",
+	"/api/get-output-log",
+	"/api/mass-get-property",
+	"/api/get-script-source",
+	"/api/get-attributes",
+	"/api/get-tags",
+	"/api/get-tagged",
+	"/api/get-selection",
+	"/api/get-playtest-output",
+	"/api/export-build",
+	"/api/search-materials",
+	"/api/list-animations",
+	"/api/validate-animation-rig",
+	"/api/preview-asset",
+	"/api/capture-screenshot",
+]);
+
+function canHandleRoute(endpoint: string): boolean {
+	return VARIANT !== "inspector" || readOnlyRoutes.has(endpoint);
+}
+
 function processRequest(request: RequestPayload): unknown {
 	const endpoint = request.endpoint;
 	const data = request.data ?? {};
+
+	if (!canHandleRoute(endpoint)) {
+		return { error: `Inspector plugin is read-only and cannot handle route: ${endpoint}` };
+	}
 
 	const handler = routeMap[endpoint];
 	if (handler) {
@@ -145,9 +183,23 @@ function getCapabilities(): string[] {
 function getRoutes(): string[] {
 	const routes: string[] = [];
 	for (const [route] of pairs(routeMap)) {
-		routes.push(route as string);
+		const routeName = route as string;
+		if (canHandleRoute(routeName)) {
+			routes.push(routeName);
+		}
 	}
 	return routes;
+}
+
+function getPluginMetadata() {
+	return {
+		pluginVersion: PLUGIN_VERSION,
+		buildHash: BUILD_HASH,
+		protocolVersion: PROTOCOL_VERSION,
+		variant: VARIANT,
+		capabilityCount: getCapabilities().size(),
+		routeCount: getRoutes().size(),
+	};
 }
 
 function getConnectionStatus(connIndex: number): string {
@@ -187,6 +239,15 @@ function pollForRequests(connIndex: number) {
 		const mcpConnected = data.mcpConnected === true;
 		conn.lastHttpOk = true;
 		conn.lastMcpOk = mcpConnected;
+		conn.serverInfo = {
+			serverVersion: data.serverVersion ?? conn.serverInfo?.serverVersion,
+			assignedRole: assignedRole ?? conn.serverInfo?.assignedRole,
+			diagnostics: data.diagnostics ?? data.warnings ?? conn.serverInfo?.diagnostics ?? [],
+		};
+
+		if (connIndex === State.getActiveTabIndex()) {
+			UI.updateUIState();
+		}
 
 		if (connIndex === State.getActiveTabIndex()) {
 			const el = ui;
@@ -453,4 +514,5 @@ export = {
 	deactivatePlugin,
 	deactivateAll,
 	checkForUpdates,
+	getPluginMetadata,
 };
