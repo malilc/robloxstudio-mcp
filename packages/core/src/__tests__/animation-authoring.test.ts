@@ -53,10 +53,19 @@ describe('animation authoring tools', () => {
     const byName = new Map(TOOL_DEFINITIONS.map(t => [t.name, t]));
     const setSchema = byName.get('set_keyframe_sequence')?.inputSchema as any;
     const importSchema = byName.get('import_animation_sequence')?.inputSchema as any;
+    const addPoseSchema = byName.get('add_animation_pose')?.inputSchema as any;
 
     for (const schema of [setSchema, importSchema]) {
       const sequenceData = schema.properties.sequenceData;
       expect(sequenceData.required).toEqual(expect.arrayContaining(['name', 'loop', 'priority', 'keyframes']));
+      expect(sequenceData.$defs.pose).toMatchObject({
+        type: 'object',
+        required: ['name', 'cframe'],
+      });
+      expect(sequenceData.$defs.pose.properties.children).toMatchObject({
+        type: 'array',
+        items: { $ref: '#/$defs/pose' },
+      });
       expect(sequenceData.properties.keyframes).toMatchObject({
         type: 'array',
         items: {
@@ -67,20 +76,21 @@ describe('animation authoring tools', () => {
       expect(sequenceData.properties.keyframes.items.properties.poses).toMatchObject({
         type: 'array',
         items: {
-          type: 'object',
-          required: ['name', 'cframe'],
+          $ref: '#/$defs/pose',
         },
       });
-      expect(sequenceData.properties.keyframes.items.properties.poses.items.properties.children).toMatchObject({
-        type: 'array',
-        items: expect.objectContaining({ type: 'object' }),
-      });
-      expect(sequenceData.properties.keyframes.items.properties.poses.items.properties.cframe).toMatchObject({
+      expect(sequenceData.$defs.pose.properties.cframe).toMatchObject({
         type: 'array',
         items: { type: 'number' },
         minItems: 12,
         maxItems: 12,
       });
     }
+
+    expect(addPoseSchema.$defs.pose.properties.children).toMatchObject({
+      type: 'array',
+      items: { $ref: '#/$defs/pose' },
+    });
+    expect(addPoseSchema.properties.poseData).toMatchObject({ $ref: '#/$defs/pose' });
   });
 });

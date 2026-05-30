@@ -15,7 +15,7 @@ const serializedCFrameSchema = {
   description: 'CFrame serialized as 12 numbers from CFrame:GetComponents()'
 };
 
-const childAnimationPoseDataSchema = {
+const poseDefinitionSchema = {
   type: 'object',
   properties: {
     name: {
@@ -37,36 +37,7 @@ const childAnimationPoseDataSchema = {
     },
     children: {
       type: 'array',
-      items: { type: 'object' },
-      description: 'Nested child poses'
-    }
-  },
-  required: ['name', 'cframe']
-};
-
-const animationPoseDataSchema = {
-  type: 'object',
-  properties: {
-    name: {
-      type: 'string',
-      description: 'Pose name, usually matching the Motor6D joint name'
-    },
-    cframe: serializedCFrameSchema,
-    weight: {
-      type: 'number',
-      description: 'Pose weight'
-    },
-    easingStyle: {
-      type: 'string',
-      description: 'Pose easing style'
-    },
-    easingDirection: {
-      type: 'string',
-      description: 'Pose easing direction'
-    },
-    children: {
-      type: 'array',
-      items: childAnimationPoseDataSchema,
+      items: { $ref: '#/$defs/pose' },
       description: 'Nested child poses using the same pose data shape'
     }
   },
@@ -75,6 +46,9 @@ const animationPoseDataSchema = {
 
 const keyframeSequenceDataSchema = {
   type: 'object',
+  $defs: {
+    pose: poseDefinitionSchema
+  },
   properties: {
     name: {
       type: 'string',
@@ -104,7 +78,7 @@ const keyframeSequenceDataSchema = {
           },
           poses: {
             type: 'array',
-            items: animationPoseDataSchema,
+            items: { $ref: '#/$defs/pose' },
             description: 'Root poses for this keyframe'
           }
         },
@@ -1621,6 +1595,9 @@ part(0,2,0,2,1,1,"b")`,
     description: 'Add a Pose to a Keyframe or parent Pose.',
     inputSchema: {
       type: 'object',
+      $defs: {
+        pose: poseDefinitionSchema
+      },
       properties: {
         keyframePath: {
           type: 'string',
@@ -1631,14 +1608,7 @@ part(0,2,0,2,1,1,"b")`,
           description: 'Optional parent Pose path for nested poses'
         },
         poseData: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            weight: { type: 'number' },
-            easingStyle: { type: 'string' },
-            easingDirection: { type: 'string' },
-            cframe: serializedCFrameSchema
-          },
+          $ref: '#/$defs/pose',
           description: 'Pose data to create'
         }
       },
