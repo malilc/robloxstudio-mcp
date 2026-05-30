@@ -1,0 +1,108 @@
+import type { PluginInstance } from './bridge-service.js';
+
+export const CAPABILITIES = {
+  CORE_READ: 'core.read.v1',
+  CORE_WRITE: 'core.write.v1',
+  DIAGNOSTICS: 'plugin.diagnostics.v1',
+  ANIMATION_WORKFLOW: 'animation.workflow.v1',
+  ANIMATION_AUTHORING: 'animation.authoring.v1',
+  RIG_ANALYSIS: 'rig.analysis.v1',
+  PLAYTEST_ORCHESTRATION: 'playtest.orchestration.v1',
+  SMOKE_LIVE: 'smoke.live.v1',
+} as const;
+
+export type PluginVariant = 'main' | 'inspector' | 'legacy';
+
+export interface PluginReadyMetadata {
+  variant?: PluginVariant;
+  pluginVersion?: string;
+  protocolVersion?: number;
+  buildHash?: string;
+  capabilities?: string[];
+  routes?: string[];
+  readOnly?: boolean;
+}
+
+export interface NormalizedReadyPayload extends Required<Omit<PluginReadyMetadata, 'pluginVersion' | 'buildHash'>> {
+  instanceId: string;
+  requestedRole: string;
+  pluginVersion?: string;
+  buildHash?: string;
+}
+
+export interface PluginDiagnostic {
+  code: string;
+  severity: 'info' | 'warning' | 'error';
+  message: string;
+  instanceIds?: string[];
+}
+
+const ENDPOINT_CAPABILITIES: Record<string, string[]> = {
+  '/api/create-animation': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/list-animations': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/bind-animation': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/validate-animation-rig': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/preview-animation': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/stop-animation-preview': [CAPABILITIES.ANIMATION_WORKFLOW],
+  '/api/analyze-animation-rig': [CAPABILITIES.RIG_ANALYSIS],
+  '/api/create-keyframe-sequence': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/get-keyframe-sequence': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/set-keyframe-sequence': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/add-animation-keyframe': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/update-animation-keyframe': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/remove-animation-keyframe': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/add-animation-pose': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/update-animation-pose': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/remove-animation-pose': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/export-animation-sequence': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/import-animation-sequence': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/create-animation-template': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/bake-keyframe-sequence-to-animation': [CAPABILITIES.ANIMATION_AUTHORING],
+  '/api/wait-for-playtest-targets': [CAPABILITIES.PLAYTEST_ORCHESTRATION],
+  '/api/get-playtest-targets': [CAPABILITIES.PLAYTEST_ORCHESTRATION],
+};
+
+export function normalizeReadyPayload(body: any, serverVersion: string): NormalizedReadyPayload {
+  const variant = body.variant === 'main' || body.variant === 'inspector' ? body.variant : 'legacy';
+  return {
+    instanceId: String(body.instanceId ?? 'legacy'),
+    requestedRole: String(body.role ?? 'edit'),
+    pluginVersion: typeof body.pluginVersion === 'string' ? body.pluginVersion : undefined,
+    protocolVersion: typeof body.protocolVersion === 'number' ? body.protocolVersion : 0,
+    buildHash: typeof body.buildHash === 'string' ? body.buildHash : undefined,
+    variant,
+    capabilities: Array.isArray(body.capabilities) ? body.capabilities.filter((v: unknown): v is string => typeof v === 'string') : [],
+    routes: Array.isArray(body.routes) ? body.routes.filter((v: unknown): v is string => typeof v === 'string') : [],
+    readOnly: body.readOnly === true || variant === 'inspector',
+  };
+}
+
+export function requiredCapabilitiesForEndpoint(endpoint: string): string[] {
+  return ENDPOINT_CAPABILITIES[endpoint] ?? [];
+}
+
+export function diagnosePluginInstances(instances: PluginInstance[]): PluginDiagnostic[] {
+  const diagnostics: PluginDiagnostic[] = [];
+  const byRoleVariant = new Map<string, PluginInstance[]>();
+
+  for (const inst of instances) {
+    const variant = inst.variant ?? 'legacy';
+    const key = `${inst.role}:${variant}`;
+    const bucket = byRoleVariant.get(key) ?? [];
+    bucket.push(inst);
+    byRoleVariant.set(key, bucket);
+  }
+
+  for (const [key, bucket] of byRoleVariant) {
+    if (bucket.length <= 1) continue;
+    const [role, variant] = key.split(':');
+    diagnostics.push({
+      code: 'duplicate_plugin_instances',
+      severity: variant === 'main' ? 'warning' : 'info',
+      message: `Multiple ${variant} plugin instances are connected for role "${role}". Disable duplicate .rbxmx files and restart Studio if write tools behave inconsistently.`,
+      instanceIds: bucket.map(i => i.instanceId),
+    });
+  }
+
+  return diagnostics;
+}

@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
+import type { PluginReadyMetadata } from './plugin-capabilities.js';
 
-export interface PluginInstance {
+export interface PluginInstance extends PluginReadyMetadata {
   instanceId: string;
   role: string;
   lastActivity: number;
@@ -26,7 +27,7 @@ export class BridgeService {
   private nextClientIndex = 1;
   private requestTimeout = 30000;
 
-  registerInstance(instanceId: string, role: string): string {
+  registerInstance(instanceId: string, role: string, metadata: PluginReadyMetadata = {}): string {
     let assignedRole = role;
     if (role === 'client') {
       assignedRole = `client-${this.nextClientIndex}`;
@@ -38,6 +39,12 @@ export class BridgeService {
       role: assignedRole,
       lastActivity: Date.now(),
       connectedAt: Date.now(),
+      ...metadata,
+      capabilities: metadata.capabilities ?? [],
+      routes: metadata.routes ?? [],
+      variant: metadata.variant ?? 'legacy',
+      protocolVersion: metadata.protocolVersion ?? 0,
+      readOnly: metadata.readOnly ?? false,
     });
 
     return assignedRole;
