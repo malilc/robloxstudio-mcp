@@ -132,6 +132,7 @@ Before live Studio testing:
 - Build and install the plugin artifacts.
 - Restart Roblox Studio after installing a new `.rbxmx`; Studio can keep old plugin code in memory.
 - Enable HTTP requests in Experience Settings > Security.
+- Before live Studio smoke tests, check `/health` for duplicate warnings and plugin capabilities. If multiple main edit instances are connected, disconnect duplicate plugins before running write-tool smoke.
 - Connect only one write-capable `MCP Server` plugin when testing write tools.
 - Do not connect an old backup plugin at the same time. Extra `.rbxmx` files in the Roblox Plugins folder can load duplicate plugin instances and cause requests to be handled by stale code.
 - Use `get_connected_instances` to confirm expected roles before targeted playtest calls.

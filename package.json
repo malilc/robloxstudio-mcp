@@ -21,6 +21,8 @@
     "test": "npm test -w packages/core",
     "test:watch": "npm run test:watch -w packages/core",
     "test:coverage": "npm run test:coverage -w packages/core",
+    "smoke:mcp": "node scripts/smoke-mcp.mjs --mode dry-run",
+    "smoke:mcp:live": "node scripts/smoke-mcp.mjs --mode live --url http://localhost:58741",
     "publish:all": "node scripts/publish.mjs"
   },
   "devDependencies": {
