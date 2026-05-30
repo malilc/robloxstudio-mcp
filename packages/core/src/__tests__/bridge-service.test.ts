@@ -100,6 +100,17 @@ describe('BridgeService', () => {
 
       expect(bridgeService.getPendingRequest()).toBeNull();
     });
+
+    test('should reject targeted request when exact instance disconnects and same role remains', async () => {
+      bridgeService.registerInstance('edit-1', 'edit');
+      bridgeService.registerInstance('edit-2', 'edit');
+
+      const requestPromise = bridgeService.sendRequest('/api/test', {}, 'edit', 'edit-1');
+      bridgeService.unregisterInstance('edit-1');
+
+      expect(bridgeService.getPendingRequest('edit', 'edit-1')).toBeNull();
+      await expect(requestPromise).rejects.toThrow('Target instance "edit-1" disconnected');
+    });
   });
 
   describe('Request Priority', () => {

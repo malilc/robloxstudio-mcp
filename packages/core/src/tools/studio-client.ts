@@ -34,8 +34,12 @@ export class StudioHttpClient {
     if (selection.error) throw new Error(selection.error);
 
     try {
+      const targetInstanceId =
+        required.length > 0 || selection.instance?.variant !== 'legacy'
+          ? selection.instance?.instanceId
+          : undefined;
       const response = isLocalBridge
-        ? await this.bridge.sendRequest(endpoint, data, target, selection.instance?.instanceId)
+        ? await this.bridge.sendRequest(endpoint, data, target, targetInstanceId)
         : await this.bridge.sendRequest(endpoint, data, target);
       if (response && typeof response.error === 'string' && response.error.startsWith('Unknown endpoint:')) {
         throw new Error(`Studio plugin target "${target}" does not support route "${endpoint}". Restart Studio and install the latest MCP plugin artifact.`);

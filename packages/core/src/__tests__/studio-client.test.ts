@@ -37,7 +37,7 @@ describe('StudioHttpClient.request', () => {
   });
 
   test('responsive plugin + resolved request returns response', async () => {
-    bridge.registerInstance('e1', 'edit');
+    bridge.registerInstance('e1', 'edit', { variant: 'main' });
 
     const promise = client.request('/api/test', { foo: 'bar' });
     const pending = bridge.getPendingRequest('edit', 'e1');
@@ -48,12 +48,23 @@ describe('StudioHttpClient.request', () => {
   });
 
   test('ungated local request dispatches to selected instance id', async () => {
-    bridge.registerInstance('e1', 'edit');
+    bridge.registerInstance('e1', 'edit', { variant: 'main' });
     jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ result: 42 });
 
     await expect(client.request('/api/test', { foo: 'bar' })).resolves.toEqual({ result: 42 });
 
     expect(bridge.sendRequest).toHaveBeenCalledWith('/api/test', { foo: 'bar' }, 'edit', 'e1');
+  });
+
+  test('ungated legacy request remains role-dispatched', async () => {
+    bridge.registerInstance('legacy-1', 'edit');
+
+    const promise = client.request('/api/test', { foo: 'bar' });
+    const pending = bridge.getPendingRequest('edit');
+    expect(pending).not.toBeNull();
+    bridge.resolveRequest(pending!.requestId, { result: 42 });
+
+    await expect(promise).resolves.toEqual({ result: 42 });
   });
 
   test('responsive plugin + Request timeout throws "handler timed out"', async () => {

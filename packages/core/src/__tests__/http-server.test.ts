@@ -264,6 +264,68 @@ describe('HTTP Server', () => {
     });
   });
 
+  describe('Proxy Endpoint', () => {
+    test('/proxy rejects unsupported capability before queueing request', async () => {
+      bridge.registerInstance('legacy-1', 'edit');
+      const sendSpy = jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ result: 'unexpected' });
+
+      const response = await request(app)
+        .post('/proxy')
+        .send({
+          endpoint: '/api/create-animation',
+          data: {},
+          target: 'edit',
+          proxyInstanceId: 'proxy-1',
+        })
+        .expect(500);
+
+      expect(response.body.error).toMatch(/does not support animation\.workflow\.v1/);
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(bridge.getPendingRequestCount()).toBe(0);
+    });
+
+    test('/proxy queues capable request for selected instance', async () => {
+      bridge.registerInstance('main-1', 'edit', {
+        variant: 'main',
+        protocolVersion: 1,
+        capabilities: ['animation.workflow.v1'],
+        routes: ['/api/create-animation'],
+      });
+      app.setMCPServerActive(true);
+
+      const proxyPromise = request(app)
+        .post('/proxy')
+        .send({
+          endpoint: '/api/create-animation',
+          data: { name: 'Wave' },
+          target: 'edit',
+          proxyInstanceId: 'proxy-1',
+        })
+        .then(response => response);
+
+      await new Promise(resolve => setImmediate(resolve));
+
+      const poll = await request(app)
+        .get('/poll?instanceId=main-1')
+        .expect(200);
+
+      expect(poll.body.request).toMatchObject({
+        endpoint: '/api/create-animation',
+        data: { name: 'Wave' },
+      });
+
+      await request(app)
+        .post('/response')
+        .send({ requestId: poll.body.requestId, response: { result: 'ok' } })
+        .expect(200);
+
+      await expect(proxyPromise).resolves.toMatchObject({
+        status: 200,
+        body: { response: { result: 'ok' } },
+      });
+    });
+  });
+
   describe('MCP Server State Management', () => {
     test('should track MCP server activity', async () => {
       app.setMCPServerActive(true);

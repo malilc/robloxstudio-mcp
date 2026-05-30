@@ -12,7 +12,7 @@ import {
 import { RobloxStudioTools } from './tools/index.js';
 import { BridgeService } from './bridge-service.js';
 import { hasAnyResponsivePlugin } from './plugin-health.js';
-import { diagnosePluginInstances, normalizeReadyPayload } from './plugin-capabilities.js';
+import { diagnosePluginInstances, normalizeReadyPayload, requiredCapabilitiesForEndpoint } from './plugin-capabilities.js';
 import type { ToolDefinition } from './tools/definitions.js';
 import { REMOVED_TOOLS } from './removed-tools.js';
 
@@ -323,7 +323,15 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
     }
 
     try {
-      const response = await bridge.sendRequest(endpoint, data, target || 'edit');
+      const dispatchTarget = target || 'edit';
+      const required = requiredCapabilitiesForEndpoint(endpoint);
+      const selection = bridge.selectInstanceForRequest(dispatchTarget, required);
+      if (selection.error) {
+        res.status(500).json({ error: selection.error });
+        return;
+      }
+
+      const response = await bridge.sendRequest(endpoint, data, dispatchTarget, selection.instance?.instanceId);
       res.json({ response });
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Proxy request failed' });

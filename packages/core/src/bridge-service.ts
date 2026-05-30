@@ -61,6 +61,13 @@ export class BridgeService {
     this.instances.delete(instanceId);
 
     for (const [id, req] of this.pendingRequests.entries()) {
+      if (req.targetInstanceId === instanceId) {
+        clearTimeout(req.timeoutId);
+        this.pendingRequests.delete(id);
+        req.reject(new Error(`Target instance "${instanceId}" disconnected`));
+        continue;
+      }
+
       const targetRole = req.target;
       const hasHandler = Array.from(this.instances.values()).some(i => i.role === targetRole);
       if (!hasHandler) {

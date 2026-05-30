@@ -26,6 +26,13 @@ function detectRole(): string {
 
 type Handler = (data: Record<string, unknown>) => unknown;
 
+const pluginCapabilities = [
+	"core.read.v1",
+	"core.write.v1",
+	"plugin.diagnostics.v1",
+	"animation.workflow.v1",
+];
+
 const routeMap: Record<string, Handler> = {
 
 	"/api/file-tree": QueryHandlers.getFileTree,
@@ -123,6 +130,14 @@ function sendResponse(conn: Connection, requestId: string, responseData: unknown
 			Body: HttpService.JSONEncode({ requestId, response: responseData }),
 		});
 	});
+}
+
+function getRouteKeys(): string[] {
+	const routes: string[] = [];
+	for (const [route] of pairs(routeMap)) {
+		routes.push(route);
+	}
+	return routes;
 }
 
 function getConnectionStatus(connIndex: number): string {
@@ -323,7 +338,18 @@ function activatePlugin(connIndex?: number) {
 				Url: `${conn.serverUrl}/ready`,
 				Method: "POST",
 				Headers: { "Content-Type": "application/json" },
-				Body: HttpService.JSONEncode({ instanceId, role: detectRole(), pluginReady: true, timestamp: tick() }),
+				Body: HttpService.JSONEncode({
+					instanceId,
+					role: detectRole(),
+					pluginReady: true,
+					timestamp: tick(),
+					pluginVersion: State.CURRENT_VERSION,
+					protocolVersion: 1,
+					variant: "main",
+					readOnly: false,
+					capabilities: pluginCapabilities,
+					routes: getRouteKeys(),
+				}),
 			});
 		});
 		if (readyOk && readyResult.Success) {
