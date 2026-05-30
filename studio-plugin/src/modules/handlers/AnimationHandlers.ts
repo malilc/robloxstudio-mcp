@@ -23,9 +23,11 @@ type PreviewRecord = {
 	stopped: boolean;
 	fadeTime: number;
 	motorTransforms: Map<Motor6D, CFrame>;
+	motorRootPath?: string;
 };
 
 const activePreviews = new Map<string, PreviewRecord>();
+const activeEditPreviewByRoot = new Map<string, string>();
 
 function normalizeAnimationId(animationId: unknown): string | undefined {
 	if (animationId === undefined) return undefined;
@@ -117,9 +119,25 @@ function cleanupPreview(previewId: string, record: PreviewRecord, fadeTime?: num
 		pcall(() => {
 			record.animator.StepAnimations(0);
 		});
+
+		if (record.motorRootPath && activeEditPreviewByRoot.get(record.motorRootPath) === previewId) {
+			activeEditPreviewByRoot.delete(record.motorRootPath);
+		}
 	}
 
 	activePreviews.delete(previewId);
+}
+
+function stopExistingEditPreviewForRoot(rootPath: string, fadeTime: number) {
+	const existingPreviewId = activeEditPreviewByRoot.get(rootPath);
+	if (!existingPreviewId) return;
+
+	const existingRecord = activePreviews.get(existingPreviewId);
+	if (existingRecord) {
+		cleanupPreview(existingPreviewId, existingRecord, fadeTime);
+	} else {
+		activeEditPreviewByRoot.delete(rootPath);
+	}
 }
 
 function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResult {
@@ -403,7 +421,16 @@ function validateAnimationRig(requestData: Record<string, unknown>) {
 	}
 
 	if (!resolved.animator && resolved.owner) {
-		warnings.push("Animator is missing but bind_animation can create one");
+		let hasMissingAnimatorWarning = false;
+		for (const warning of warnings) {
+			if (warning.find("Animator missing")[0] !== undefined) {
+				hasMissingAnimatorWarning = true;
+				break;
+			}
+		}
+		if (!hasMissingAnimatorWarning) {
+			warnings.push("Animator is missing but bind_animation can create one");
+		}
 	}
 
 	let animationInfo: Record<string, unknown> | undefined;
@@ -503,6 +530,12 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		return { error: "Animator not found" };
 	}
 	const animator = resolved.animator;
+	const motorRoot = resolved.motorRoot ?? resolved.target ?? animator;
+	const motorRootPath = getInstancePath(motorRoot);
+
+	if (mode === "edit") {
+		stopExistingEditPreviewForRoot(motorRootPath, fadeTime);
+	}
 
 	const [loadSuccess, trackOrError] = pcall(() => animator.LoadAnimation(animation));
 	if (!loadSuccess || !trackOrError) {
@@ -536,9 +569,13 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		mode,
 		stopped: false,
 		fadeTime,
-		motorTransforms: collectMotor6DTransforms(resolved.motorRoot ?? resolved.target ?? animator),
+		motorTransforms: collectMotor6DTransforms(motorRoot),
+		motorRootPath: mode === "edit" ? motorRootPath : undefined,
 	};
 	activePreviews.set(previewId, record);
+	if (mode === "edit") {
+		activeEditPreviewByRoot.set(motorRootPath, previewId);
+	}
 
 	const [playSuccess, playError] = pcall(() => {
 		track.Play(fadeTime, weight, speed);

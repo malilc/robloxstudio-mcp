@@ -95,7 +95,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     priority: body.priority,
     target: body.target,
   }),
-  stop_animation_preview: (tools, body) => tools.stopAnimationPreview(body.previewId, body.fadeTime),
+  stop_animation_preview: (tools, body) => tools.stopAnimationPreview(body.previewId, body.fadeTime, body.target),
   search_assets: (tools, body) => tools.searchAssets(body.assetType, body.query, body.maxResults, body.sortBy, body.verifiedCreatorsOnly),
   get_asset_details: (tools, body) => tools.getAssetDetails(body.assetId),
   get_asset_thumbnail: (tools, body) => tools.getAssetThumbnail(body.assetId, body.size),

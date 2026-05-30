@@ -1322,6 +1322,10 @@ part(0,2,0,2,1,1,"b")`,
         fadeTime: {
           type: 'number',
           description: 'Fade-out time in seconds (default: 0.1)'
+        },
+        target: {
+          type: 'string',
+          description: 'Target context that owns the preview, e.g. edit, server, or client-1 (default: edit)'
         }
       }
     }

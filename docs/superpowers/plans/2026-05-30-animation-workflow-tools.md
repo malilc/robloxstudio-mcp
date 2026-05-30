@@ -262,6 +262,17 @@ describe('RobloxStudioTools animation methods', () => {
       fadeTime: 0.2,
     }, 'edit');
   });
+
+  test('stopAnimationPreview can target playtest preview contexts', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).stopAnimationPreview('preview-1', 0.2, 'client-1');
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/stop-animation-preview', {
+      previewId: 'preview-1',
+      fadeTime: 0.2,
+    }, 'client-1');
+  });
 });
 ```
 
@@ -448,6 +459,10 @@ In `packages/core/src/tools/definitions.ts`, insert this block before the `// ==
         fadeTime: {
           type: 'number',
           description: 'Fade-out time in seconds (default: 0.1)'
+        },
+        target: {
+          type: 'string',
+          description: 'Target context that owns the preview, e.g. edit, server, or client-1 (default: edit)'
         }
       }
     }
@@ -522,9 +537,9 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
       throw new Error('animationPath and rigPath are required for preview_animation');
     }
 
-    const { target, ...previewOptions } = options ?? {};
-    const mode = previewOptions.mode ?? 'edit';
-    const payload = { animationPath, rigPath, mode, ...previewOptions };
+    const { target, mode: requestedMode, ...previewOptions } = options ?? {};
+    const mode = requestedMode ?? 'edit';
+    const payload = { animationPath, rigPath, ...previewOptions, mode };
     const requestTarget = mode === 'playtest' ? target : undefined;
 
     const response = requestTarget !== undefined
@@ -533,11 +548,11 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
-  async stopAnimationPreview(previewId?: string, fadeTime?: number) {
+  async stopAnimationPreview(previewId?: string, fadeTime?: number, target?: string) {
     const response = await this.client.request('/api/stop-animation-preview', {
       previewId,
       fadeTime,
-    });
+    }, target ?? 'edit');
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 ```
@@ -561,7 +576,7 @@ In `packages/core/src/http-server.ts`, add these entries to `TOOL_HANDLERS` near
     priority: body.priority,
     target: body.target,
   }),
-  stop_animation_preview: (tools, body) => tools.stopAnimationPreview(body.previewId, body.fadeTime),
+  stop_animation_preview: (tools, body) => tools.stopAnimationPreview(body.previewId, body.fadeTime, body.target),
 ```
 
 - [ ] **Step 4: Run the animation core tests and verify green**
@@ -1172,7 +1187,7 @@ Add these route map entries after the build or asset routes:
 Run:
 
 ```bash
-npm run build -w studio-plugin
+npm --prefix studio-plugin run build
 ```
 
 Expected: PASS. If roblox-ts reports exact type errors, fix only the reported type/cast issue in `AnimationHandlers.ts` and rerun the same command.

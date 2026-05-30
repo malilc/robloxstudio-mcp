@@ -215,4 +215,15 @@ describe('RobloxStudioTools animation methods', () => {
       fadeTime: 0.2,
     }, 'edit');
   });
+
+  test('stopAnimationPreview can target playtest preview contexts', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).stopAnimationPreview('preview-1', 0.2, 'client-1');
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/stop-animation-preview', {
+      previewId: 'preview-1',
+      fadeTime: 0.2,
+    }, 'client-1');
+  });
 });

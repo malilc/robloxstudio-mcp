@@ -176,6 +176,7 @@ Inputs:
 
 - `previewId`: optional. If omitted, stop all active MCP animation previews for the current plugin context.
 - `fadeTime`: optional, default `0.1`
+- `target`: optional MCP target context, for example `edit`, `server`, or `client-1`; use the same target that started a playtest preview
 
 Behavior:
 
@@ -270,7 +271,7 @@ Core Jest tests:
 
 Plugin verification:
 
-- `npm run build -w studio-plugin` compiles `AnimationHandlers.ts`.
+- `npm --prefix studio-plugin run build` compiles `AnimationHandlers.ts`.
 - Manual smoke test in Studio after build:
   1. Create an Animation under `ReplicatedStorage`.
   2. Bind it to a Workspace rig.

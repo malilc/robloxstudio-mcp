@@ -1395,11 +1395,11 @@ export class RobloxStudioTools {
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
-  async stopAnimationPreview(previewId?: string, fadeTime?: number) {
+  async stopAnimationPreview(previewId?: string, fadeTime?: number, target?: string) {
     const response = await this.client.request('/api/stop-animation-preview', {
       previewId,
       fadeTime,
-    });
+    }, target ?? 'edit');
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
