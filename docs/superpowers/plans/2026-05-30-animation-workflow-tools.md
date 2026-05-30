@@ -221,6 +221,23 @@ describe('RobloxStudioTools animation methods', () => {
     }, 'client-1');
   });
 
+  test('previewAnimation ignores target outside playtest mode', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      mode: 'edit',
+      target: 'client-1',
+      duration: 1,
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      mode: 'edit',
+      duration: 1,
+    }, 'edit');
+  });
+
   test('previewAnimation falls back to the default edit target when playtest target is omitted', async () => {
     const { sendRequest, tools } = createToolsWithMockedBridge();
 
@@ -508,9 +525,10 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
     const { target, ...previewOptions } = options ?? {};
     const mode = previewOptions.mode ?? 'edit';
     const payload = { animationPath, rigPath, mode, ...previewOptions };
+    const requestTarget = mode === 'playtest' ? target : undefined;
 
-    const response = target !== undefined
-      ? await this.client.request('/api/preview-animation', payload, target)
+    const response = requestTarget !== undefined
+      ? await this.client.request('/api/preview-animation', payload, requestTarget)
       : await this.client.request('/api/preview-animation', payload);
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
