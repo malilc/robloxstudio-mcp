@@ -30,6 +30,7 @@ export interface Connection {
 	mcpWaitStartTime?: number;
 	isPolling: boolean;
 	heartbeatConnection?: RBXScriptConnection;
+	assignedRole?: string;
 	serverInfo?: ServerConnectionInfo;
 }
 

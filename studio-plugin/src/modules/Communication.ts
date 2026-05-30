@@ -16,7 +16,6 @@ import AnimationHandlers from "./handlers/AnimationHandlers";
 import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../types";
 
 const instanceId = HttpService.GenerateGUID(false);
-let assignedRole: string | undefined;
 
 const PLUGIN_VERSION = "__VERSION__";
 const BUILD_HASH = "__BUILD_HASH__";
@@ -173,9 +172,10 @@ function getCapabilities(): string[] {
 	const caps = [
 		"core.read.v1",
 		"plugin.diagnostics.v1",
+		"animation.workflow.v1",
 	];
 	if (VARIANT === "main") {
-		caps.push("core.write.v1", "animation.workflow.v1");
+		caps.push("core.write.v1");
 	}
 	return caps;
 }
@@ -241,7 +241,7 @@ function pollForRequests(connIndex: number) {
 		conn.lastMcpOk = mcpConnected;
 		conn.serverInfo = {
 			serverVersion: data.serverVersion ?? conn.serverInfo?.serverVersion,
-			assignedRole: assignedRole ?? conn.serverInfo?.assignedRole,
+			assignedRole: conn.assignedRole ?? conn.serverInfo?.assignedRole,
 			diagnostics: data.diagnostics ?? data.warnings ?? conn.serverInfo?.diagnostics ?? [],
 		};
 
@@ -428,14 +428,12 @@ function activatePlugin(connIndex?: number) {
 			const [parseOk, readyData] = pcall(() => HttpService.JSONDecode(readyResult.Body) as ReadyResponse);
 			if (parseOk) {
 				if (!conn.isActive) return;
+				conn.assignedRole = readyData.assignedRole;
 				conn.serverInfo = {
 					serverVersion: readyData.serverVersion,
-					assignedRole: readyData.assignedRole,
+					assignedRole: conn.assignedRole,
 					diagnostics: readyData.diagnostics ?? [],
 				};
-				if (readyData.assignedRole) {
-					assignedRole = readyData.assignedRole;
-				}
 				if (idx === State.getActiveTabIndex()) {
 					UI.updateUIState();
 				}
@@ -451,6 +449,7 @@ function deactivatePlugin(connIndex?: number) {
 
 	conn.isActive = false;
 	conn.lastMcpOk = false;
+	conn.assignedRole = undefined;
 	conn.serverInfo = undefined;
 
 	if (idx === State.getActiveTabIndex()) UI.updateUIState();

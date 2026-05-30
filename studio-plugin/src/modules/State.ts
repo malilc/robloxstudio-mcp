@@ -23,6 +23,7 @@ function createConnection(port: number): Connection {
 		mcpWaitStartTime: undefined,
 		isPolling: false,
 		heartbeatConnection: undefined,
+		assignedRole: undefined,
 		serverInfo: undefined,
 	};
 }
