@@ -1389,6 +1389,9 @@ export class RobloxStudioTools {
       mode,
     };
     const requestTarget = mode === 'playtest' ? target : undefined;
+    if (mode === 'playtest' && requestTarget === undefined) {
+      throw new Error('target is required when preview_animation mode is "playtest"');
+    }
     const response = requestTarget !== undefined
       ? await this.client.request('/api/preview-animation', payload, requestTarget)
       : await this.client.request('/api/preview-animation', payload);

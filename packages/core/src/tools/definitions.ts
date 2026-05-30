@@ -1302,7 +1302,7 @@ part(0,2,0,2,1,1,"b")`,
         },
         target: {
           type: 'string',
-          description: 'Playtest target when mode is playtest, e.g. server or client-1'
+          description: 'Playtest target when mode is playtest, e.g. server or client-1. Required for playtest mode.'
         }
       },
       required: ['animationPath', 'rigPath']

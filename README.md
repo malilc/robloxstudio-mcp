@@ -74,7 +74,7 @@ The write-capable MCP server includes animation workflow helpers:
 - `list_animations` finds Animations, Animators, Humanoids, and AnimationControllers.
 - `bind_animation` resolves or creates the `Animator` needed for playback.
 - `validate_animation_rig` checks whether a rig and animation are ready to preview.
-- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"`.
+- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target`.
 - `stop_animation_preview` stops active MCP-started previews. Pass `target` when stopping a playtest preview.
 
 Example request sequence:
@@ -145,6 +145,6 @@ gemini mcp add robloxstudio-inspector npx --trust -- -y robloxstudio-mcp-inspect
 
 ---
 
-<!-- VERSION_LINE -->**v2.7.1** - 49 tools, inspector edition, monorepo architecture
+<!-- VERSION_LINE -->**v2.7.1** - 70 tools, inspector edition, monorepo architecture
 
 [Report Issues](https://github.com/boshyxd/robloxstudio-mcp/issues) | [DevForum](https://devforum.roblox.com/t/v180-roblox-studio-mcp-speed-up-your-workflow-by-letting-ai-read-paths-and-properties/3707071) | MIT Licensed

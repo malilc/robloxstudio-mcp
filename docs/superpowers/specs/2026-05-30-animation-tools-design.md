@@ -138,7 +138,7 @@ Inputs:
 - `speed`: optional, default `1`
 - `looped`: optional, default `false`
 - `priority`: optional Roblox animation priority name
-- `target`: optional playtest target for playtest mode, default follows existing client request target behavior
+- `target`: required playtest target when `mode` is `playtest`, for example `server` or `client-1`
 
 Edit-mode behavior:
 
@@ -181,6 +181,7 @@ Inputs:
 Behavior:
 
 - Stops matching `AnimationTrack` instances with `AnimationTrack:Stop(fadeTime)`.
+- For edit-mode previews started through stepped plugin playback, restores the captured `Motor6D.Transform` values and calls `Animator:StepAnimations(0)` so the preview does not leave the rig posed.
 - Clears internal preview records.
 - Does not destroy user-authored `Animation` instances or rig objects.
 - Returns stopped count and preview IDs.
@@ -254,7 +255,7 @@ Warnings should not fail the request:
 - `stop_animation_preview` must tolerate already-stopped or destroyed tracks.
 - Preview cleanup must run even when `Play` or stepping fails.
 - `AnimationTrack:Stop()` should use a small non-zero default fade time to avoid abrupt joint freeze behavior.
-- The feature must not alter rig joints directly except through Roblox animation playback APIs.
+- The feature must not alter rig joints directly except through Roblox animation playback APIs and the bounded edit-preview reset needed after stepped plugin playback.
 
 ## Testing Plan
 

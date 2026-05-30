@@ -191,18 +191,14 @@ describe('RobloxStudioTools animation methods', () => {
     }, 'edit');
   });
 
-  test('previewAnimation falls back to the default edit target when playtest target is omitted', async () => {
-    const { sendRequest, tools } = createToolsWithMockedBridge();
+  test('previewAnimation requires an explicit target for playtest mode', async () => {
+    const { tools } = createToolsWithMockedBridge();
 
-    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+    await expect(Promise.resolve().then(() => (
+      tools as any
+    ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
       mode: 'playtest',
-    });
-
-    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
-      animationPath: 'game.ReplicatedStorage.Wave',
-      rigPath: 'game.Workspace.Rig',
-      mode: 'playtest',
-    }, 'edit');
+    }))).rejects.toThrow('target is required when preview_animation mode is "playtest"');
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {

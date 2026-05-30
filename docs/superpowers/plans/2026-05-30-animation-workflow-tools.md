@@ -238,18 +238,14 @@ describe('RobloxStudioTools animation methods', () => {
     }, 'edit');
   });
 
-  test('previewAnimation falls back to the default edit target when playtest target is omitted', async () => {
-    const { sendRequest, tools } = createToolsWithMockedBridge();
+  test('previewAnimation requires an explicit target for playtest mode', async () => {
+    const { tools } = createToolsWithMockedBridge();
 
-    await (tools as any).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+    await expect(Promise.resolve().then(() => (
+      tools as any
+    ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
       mode: 'playtest',
-    });
-
-    expect(sendRequest).toHaveBeenCalledWith('/api/preview-animation', {
-      animationPath: 'game.ReplicatedStorage.Wave',
-      rigPath: 'game.Workspace.Rig',
-      mode: 'playtest',
-    }, 'edit');
+    }))).rejects.toThrow('target is required when preview_animation mode is "playtest"');
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {
@@ -439,7 +435,7 @@ In `packages/core/src/tools/definitions.ts`, insert this block before the `// ==
         },
         target: {
           type: 'string',
-          description: 'Playtest target when mode is playtest, e.g. server or client-1'
+          description: 'Playtest target when mode is playtest, e.g. server or client-1. Required for playtest mode.'
         }
       },
       required: ['animationPath', 'rigPath']
@@ -541,6 +537,9 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
     const mode = requestedMode ?? 'edit';
     const payload = { animationPath, rigPath, ...previewOptions, mode };
     const requestTarget = mode === 'playtest' ? target : undefined;
+    if (mode === 'playtest' && requestTarget === undefined) {
+      throw new Error('target is required when preview_animation mode is "playtest"');
+    }
 
     const response = requestTarget !== undefined
       ? await this.client.request('/api/preview-animation', payload, requestTarget)
@@ -1219,8 +1218,8 @@ The write-capable MCP server includes animation workflow helpers:
 - `list_animations` finds Animations, Animators, Humanoids, and AnimationControllers.
 - `bind_animation` resolves or creates the `Animator` needed for playback.
 - `validate_animation_rig` checks whether a rig and animation are ready to preview.
-- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"`.
-- `stop_animation_preview` stops active MCP-started previews.
+- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target`.
+- `stop_animation_preview` stops active MCP-started previews. Pass `target` when stopping a playtest preview.
 
 Example request sequence:
 
@@ -1259,7 +1258,7 @@ Near the bottom of `README.md`, replace:
 with:
 
 ```md
-<!-- VERSION_LINE -->**v2.7.1** - 49 tools, inspector edition, monorepo architecture
+<!-- VERSION_LINE -->**v2.7.1** - 70 tools, inspector edition, monorepo architecture
 ```
 
 - [ ] **Step 4: Commit README update**
