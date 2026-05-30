@@ -102,6 +102,21 @@ function isUnderWorkspace(instance: Instance): boolean {
 	return instance === game.Workspace || instance.IsDescendantOf(game.Workspace);
 }
 
+function getMotorRoot(target: Instance, owner?: Humanoid | AnimationController): Instance {
+	if (owner && owner.Parent) return owner.Parent;
+	if (target.IsA("Animator") && target.Parent) {
+		const animatorParent = target.Parent;
+		if (
+			(animatorParent.IsA("Humanoid") || animatorParent.IsA("AnimationController")) &&
+			animatorParent.Parent
+		) {
+			return animatorParent.Parent;
+		}
+		return animatorParent;
+	}
+	return target;
+}
+
 function cleanupPreview(previewId: string, record: PreviewRecord, fadeTime?: number) {
 	record.stopped = true;
 
@@ -205,9 +220,7 @@ function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResul
 		}
 	}
 
-	const motorRoot = target.IsA("Animator") && target.Parent
-		? target.Parent
-		: owner?.Parent ?? target;
+	const motorRoot = getMotorRoot(target, owner);
 	const motor6DCount = countMotor6D(motorRoot);
 	if (motor6DCount === 0) {
 		warnings.push("No Motor6D joints found; animation may not visibly affect this rig");
