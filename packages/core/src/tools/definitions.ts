@@ -15,6 +15,107 @@ const serializedCFrameSchema = {
   description: 'CFrame serialized as 12 numbers from CFrame:GetComponents()'
 };
 
+const childAnimationPoseDataSchema = {
+  type: 'object',
+  properties: {
+    name: {
+      type: 'string',
+      description: 'Pose name, usually matching the Motor6D joint name'
+    },
+    cframe: serializedCFrameSchema,
+    weight: {
+      type: 'number',
+      description: 'Pose weight'
+    },
+    easingStyle: {
+      type: 'string',
+      description: 'Pose easing style'
+    },
+    easingDirection: {
+      type: 'string',
+      description: 'Pose easing direction'
+    },
+    children: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'Nested child poses'
+    }
+  },
+  required: ['name', 'cframe']
+};
+
+const animationPoseDataSchema = {
+  type: 'object',
+  properties: {
+    name: {
+      type: 'string',
+      description: 'Pose name, usually matching the Motor6D joint name'
+    },
+    cframe: serializedCFrameSchema,
+    weight: {
+      type: 'number',
+      description: 'Pose weight'
+    },
+    easingStyle: {
+      type: 'string',
+      description: 'Pose easing style'
+    },
+    easingDirection: {
+      type: 'string',
+      description: 'Pose easing direction'
+    },
+    children: {
+      type: 'array',
+      items: childAnimationPoseDataSchema,
+      description: 'Nested child poses using the same pose data shape'
+    }
+  },
+  required: ['name', 'cframe']
+};
+
+const keyframeSequenceDataSchema = {
+  type: 'object',
+  properties: {
+    name: {
+      type: 'string',
+      description: 'KeyframeSequence name'
+    },
+    loop: {
+      type: 'boolean',
+      description: 'Whether the sequence should loop'
+    },
+    priority: {
+      type: 'string',
+      enum: ['Core', 'Idle', 'Movement', 'Action', 'Action2', 'Action3', 'Action4'],
+      description: 'AnimationPriority name'
+    },
+    keyframes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          time: {
+            type: 'number',
+            description: 'Keyframe time in seconds'
+          },
+          name: {
+            type: 'string',
+            description: 'Optional Keyframe name'
+          },
+          poses: {
+            type: 'array',
+            items: animationPoseDataSchema,
+            description: 'Root poses for this keyframe'
+          }
+        },
+        required: ['time', 'poses']
+      },
+      description: 'Ordered keyframes in the sequence'
+    }
+  },
+  required: ['name', 'loop', 'priority', 'keyframes']
+};
+
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
   // === File & Instance Browsing ===
   {
@@ -1446,7 +1547,7 @@ part(0,2,0,2,1,1,"b")`,
           description: 'Path to a KeyframeSequence instance'
         },
         sequenceData: {
-          type: 'object',
+          ...keyframeSequenceDataSchema,
           description: 'JSON-compatible KeyframeSequence data'
         }
       },
@@ -1612,7 +1713,7 @@ part(0,2,0,2,1,1,"b")`,
           description: 'Parent instance path where the sequence will be imported'
         },
         sequenceData: {
-          type: 'object',
+          ...keyframeSequenceDataSchema,
           description: 'JSON-compatible animation sequence data'
         },
         name: {

@@ -46,6 +46,41 @@ describe('animation authoring tools', () => {
       name: 'WaveSequence',
       loop: true,
       priority: 'Action',
-    }, 'edit', undefined);
+    }, 'edit');
+  });
+
+  test('sequenceData schemas describe nested keyframe and pose payloads', () => {
+    const byName = new Map(TOOL_DEFINITIONS.map(t => [t.name, t]));
+    const setSchema = byName.get('set_keyframe_sequence')?.inputSchema as any;
+    const importSchema = byName.get('import_animation_sequence')?.inputSchema as any;
+
+    for (const schema of [setSchema, importSchema]) {
+      const sequenceData = schema.properties.sequenceData;
+      expect(sequenceData.required).toEqual(expect.arrayContaining(['name', 'loop', 'priority', 'keyframes']));
+      expect(sequenceData.properties.keyframes).toMatchObject({
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['time', 'poses'],
+        },
+      });
+      expect(sequenceData.properties.keyframes.items.properties.poses).toMatchObject({
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['name', 'cframe'],
+        },
+      });
+      expect(sequenceData.properties.keyframes.items.properties.poses.items.properties.children).toMatchObject({
+        type: 'array',
+        items: expect.objectContaining({ type: 'object' }),
+      });
+      expect(sequenceData.properties.keyframes.items.properties.poses.items.properties.cframe).toMatchObject({
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 12,
+        maxItems: 12,
+      });
+    }
   });
 });

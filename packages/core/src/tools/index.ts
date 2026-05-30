@@ -1538,7 +1538,7 @@ export class RobloxStudioTools {
 
   async createKeyframeSequence(parentPath: string, name?: string, loop?: boolean, priority?: string) {
     if (!parentPath) throw new Error('parentPath is required for create_keyframe_sequence');
-    const response = await this.client.request('/api/create-keyframe-sequence', { parentPath, name, loop, priority }, 'edit', undefined);
+    const response = await this.client.request('/api/create-keyframe-sequence', { parentPath, name, loop, priority });
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
