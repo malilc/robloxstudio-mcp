@@ -7,6 +7,14 @@ export interface ToolDefinition {
   inputSchema: object;
 }
 
+const serializedCFrameSchema = {
+  type: 'array',
+  items: { type: 'number' },
+  minItems: 12,
+  maxItems: 12,
+  description: 'CFrame serialized as 12 numbers from CFrame:GetComponents()'
+};
+
 export const TOOL_DEFINITIONS: ToolDefinition[] = [
   // === File & Instance Browsing ===
   {
@@ -1381,6 +1389,289 @@ part(0,2,0,2,1,1,"b")`,
           description: 'Target context that owns the preview, e.g. edit, server, or client-1 (default: edit)'
         }
       }
+    }
+  },
+  {
+    name: 'create_keyframe_sequence',
+    category: 'write',
+    description: 'Create a KeyframeSequence under a parent, optionally setting name, loop, and priority.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parentPath: {
+          type: 'string',
+          description: 'Parent instance path where the KeyframeSequence will be created'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional KeyframeSequence name'
+        },
+        loop: {
+          type: 'boolean',
+          description: 'Whether the sequence should loop'
+        },
+        priority: {
+          type: 'string',
+          enum: ['Core', 'Idle', 'Movement', 'Action', 'Action2', 'Action3', 'Action4'],
+          description: 'Optional AnimationPriority name'
+        }
+      },
+      required: ['parentPath']
+    }
+  },
+  {
+    name: 'get_keyframe_sequence',
+    category: 'read',
+    description: 'Read a KeyframeSequence as JSON-compatible sequence data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sequencePath: {
+          type: 'string',
+          description: 'Path to a KeyframeSequence instance'
+        }
+      },
+      required: ['sequencePath']
+    }
+  },
+  {
+    name: 'set_keyframe_sequence',
+    category: 'write',
+    description: 'Replace a KeyframeSequence from JSON-compatible sequence data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sequencePath: {
+          type: 'string',
+          description: 'Path to a KeyframeSequence instance'
+        },
+        sequenceData: {
+          type: 'object',
+          description: 'JSON-compatible KeyframeSequence data'
+        }
+      },
+      required: ['sequencePath', 'sequenceData']
+    }
+  },
+  {
+    name: 'add_animation_keyframe',
+    category: 'write',
+    description: 'Add a Keyframe to a KeyframeSequence at a specific time.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sequencePath: {
+          type: 'string',
+          description: 'Path to a KeyframeSequence instance'
+        },
+        time: {
+          type: 'number',
+          description: 'Keyframe time in seconds'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional Keyframe name'
+        }
+      },
+      required: ['sequencePath', 'time']
+    }
+  },
+  {
+    name: 'update_animation_keyframe',
+    category: 'write',
+    description: 'Update Keyframe properties such as time or name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keyframePath: {
+          type: 'string',
+          description: 'Path to a Keyframe instance'
+        },
+        updates: {
+          type: 'object',
+          properties: {
+            time: { type: 'number' },
+            name: { type: 'string' }
+          },
+          description: 'Keyframe fields to update'
+        }
+      },
+      required: ['keyframePath', 'updates']
+    }
+  },
+  {
+    name: 'remove_animation_keyframe',
+    category: 'write',
+    description: 'Remove a Keyframe from its parent KeyframeSequence.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keyframePath: {
+          type: 'string',
+          description: 'Path to a Keyframe instance'
+        }
+      },
+      required: ['keyframePath']
+    }
+  },
+  {
+    name: 'add_animation_pose',
+    category: 'write',
+    description: 'Add a Pose to a Keyframe or parent Pose.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keyframePath: {
+          type: 'string',
+          description: 'Path to the Keyframe that owns the pose tree'
+        },
+        parentPosePath: {
+          type: 'string',
+          description: 'Optional parent Pose path for nested poses'
+        },
+        poseData: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            weight: { type: 'number' },
+            easingStyle: { type: 'string' },
+            easingDirection: { type: 'string' },
+            cframe: serializedCFrameSchema
+          },
+          description: 'Pose data to create'
+        }
+      },
+      required: ['keyframePath', 'poseData']
+    }
+  },
+  {
+    name: 'update_animation_pose',
+    category: 'write',
+    description: 'Update Pose properties such as CFrame, weight, easing, or name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        posePath: {
+          type: 'string',
+          description: 'Path to a Pose instance'
+        },
+        updates: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            weight: { type: 'number' },
+            easingStyle: { type: 'string' },
+            easingDirection: { type: 'string' },
+            cframe: serializedCFrameSchema
+          },
+          description: 'Pose fields to update'
+        }
+      },
+      required: ['posePath', 'updates']
+    }
+  },
+  {
+    name: 'remove_animation_pose',
+    category: 'write',
+    description: 'Remove a Pose and its nested pose children.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        posePath: {
+          type: 'string',
+          description: 'Path to a Pose instance'
+        }
+      },
+      required: ['posePath']
+    }
+  },
+  {
+    name: 'export_animation_sequence',
+    category: 'read',
+    description: 'Export a KeyframeSequence as JSON-compatible animation sequence data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sequencePath: {
+          type: 'string',
+          description: 'Path to a KeyframeSequence instance'
+        }
+      },
+      required: ['sequencePath']
+    }
+  },
+  {
+    name: 'import_animation_sequence',
+    category: 'write',
+    description: 'Create a KeyframeSequence from JSON-compatible animation sequence data.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parentPath: {
+          type: 'string',
+          description: 'Parent instance path where the sequence will be imported'
+        },
+        sequenceData: {
+          type: 'object',
+          description: 'JSON-compatible animation sequence data'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional imported sequence name'
+        }
+      },
+      required: ['parentPath', 'sequenceData']
+    }
+  },
+  {
+    name: 'create_animation_template',
+    category: 'write',
+    description: 'Create a template KeyframeSequence for a rig type and template name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parentPath: {
+          type: 'string',
+          description: 'Parent instance path where the template will be created'
+        },
+        templateName: {
+          type: 'string',
+          description: 'Template type or preset name'
+        },
+        rigType: {
+          type: 'string',
+          enum: ['R6', 'R15'],
+          description: 'Optional rig type'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional created sequence name'
+        }
+      },
+      required: ['parentPath', 'templateName']
+    }
+  },
+  {
+    name: 'bake_keyframe_sequence_to_animation',
+    category: 'write',
+    description: 'Bake a KeyframeSequence into an Animation instance for preview or publishing workflows.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sequencePath: {
+          type: 'string',
+          description: 'Path to a KeyframeSequence instance'
+        },
+        parentPath: {
+          type: 'string',
+          description: 'Parent instance path where the Animation will be created'
+        },
+        name: {
+          type: 'string',
+          description: 'Optional Animation instance name'
+        }
+      },
+      required: ['sequencePath', 'parentPath']
     }
   },
 

@@ -1536,6 +1536,84 @@ export class RobloxStudioTools {
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
+  async createKeyframeSequence(parentPath: string, name?: string, loop?: boolean, priority?: string) {
+    if (!parentPath) throw new Error('parentPath is required for create_keyframe_sequence');
+    const response = await this.client.request('/api/create-keyframe-sequence', { parentPath, name, loop, priority }, 'edit', undefined);
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async getKeyframeSequence(sequencePath: string) {
+    if (!sequencePath) throw new Error('sequencePath is required for get_keyframe_sequence');
+    const response = await this.client.request('/api/get-keyframe-sequence', { sequencePath });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async setKeyframeSequence(sequencePath: string, sequenceData: unknown) {
+    if (!sequencePath || !sequenceData) throw new Error('sequencePath and sequenceData are required for set_keyframe_sequence');
+    const response = await this.client.request('/api/set-keyframe-sequence', { sequencePath, sequenceData });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async addAnimationKeyframe(sequencePath: string, time: number, name?: string) {
+    if (!sequencePath || typeof time !== 'number') throw new Error('sequencePath and time are required for add_animation_keyframe');
+    const response = await this.client.request('/api/add-animation-keyframe', { sequencePath, time, name });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async updateAnimationKeyframe(keyframePath: string, updates: unknown) {
+    if (!keyframePath || !updates) throw new Error('keyframePath and updates are required for update_animation_keyframe');
+    const response = await this.client.request('/api/update-animation-keyframe', { keyframePath, updates });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async removeAnimationKeyframe(keyframePath: string) {
+    if (!keyframePath) throw new Error('keyframePath is required for remove_animation_keyframe');
+    const response = await this.client.request('/api/remove-animation-keyframe', { keyframePath });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async addAnimationPose(keyframePath: string, parentPosePath: string | undefined, poseData: unknown) {
+    if (!keyframePath || !poseData) throw new Error('keyframePath and poseData are required for add_animation_pose');
+    const response = await this.client.request('/api/add-animation-pose', { keyframePath, parentPosePath, poseData });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async updateAnimationPose(posePath: string, updates: unknown) {
+    if (!posePath || !updates) throw new Error('posePath and updates are required for update_animation_pose');
+    const response = await this.client.request('/api/update-animation-pose', { posePath, updates });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async removeAnimationPose(posePath: string) {
+    if (!posePath) throw new Error('posePath is required for remove_animation_pose');
+    const response = await this.client.request('/api/remove-animation-pose', { posePath });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async exportAnimationSequence(sequencePath: string) {
+    if (!sequencePath) throw new Error('sequencePath is required for export_animation_sequence');
+    const response = await this.client.request('/api/export-animation-sequence', { sequencePath });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async importAnimationSequence(parentPath: string, sequenceData: unknown, name?: string) {
+    if (!parentPath || !sequenceData) throw new Error('parentPath and sequenceData are required for import_animation_sequence');
+    const response = await this.client.request('/api/import-animation-sequence', { parentPath, sequenceData, name });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async createAnimationTemplate(parentPath: string, templateName: string, rigType?: string, name?: string) {
+    if (!parentPath || !templateName) throw new Error('parentPath and templateName are required for create_animation_template');
+    const response = await this.client.request('/api/create-animation-template', { parentPath, templateName, rigType, name });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async bakeKeyframeSequenceToAnimation(sequencePath: string, parentPath: string, name?: string) {
+    if (!sequencePath || !parentPath) throw new Error('sequencePath and parentPath are required for bake_keyframe_sequence_to_animation');
+    const response = await this.client.request('/api/bake-keyframe-sequence-to-animation', { sequencePath, parentPath, name });
+    return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
 
   // === Asset Tools ===
 
