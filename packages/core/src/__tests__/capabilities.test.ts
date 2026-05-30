@@ -21,6 +21,20 @@ describe('plugin capability contract', () => {
     expect(payload.routes).toEqual([]);
   });
 
+  test('normalizes malformed ready payloads to legacy defaults', () => {
+    const payload = normalizeReadyPayload(null, '2.7.1');
+
+    expect(payload).toMatchObject({
+      instanceId: 'legacy',
+      requestedRole: 'edit',
+      variant: 'legacy',
+      readOnly: false,
+      protocolVersion: 0,
+    });
+    expect(payload.capabilities).toEqual([]);
+    expect(payload.routes).toEqual([]);
+  });
+
   test('normalizes capability-aware ready payloads', () => {
     const payload = normalizeReadyPayload({
       instanceId: 'main-1',
@@ -54,7 +68,37 @@ describe('plugin capability contract', () => {
     expect(requiredCapabilitiesForEndpoint('/api/wait-for-playtest-targets')).toContain(CAPABILITIES.PLAYTEST_ORCHESTRATION);
   });
 
-  test('diagnoses duplicate write-capable edit plugins', () => {
+  test('returns copies of endpoint capability requirements', () => {
+    const capabilities = requiredCapabilitiesForEndpoint('/api/create-animation');
+    capabilities.push('mutated.capability');
+
+    expect(requiredCapabilitiesForEndpoint('/api/create-animation')).not.toContain('mutated.capability');
+  });
+
+  test('ignores metadata keys that would override protected instance fields', () => {
+    const bridge = new BridgeService();
+    const assignedRole = bridge.registerInstance('main-1', 'client', {
+      instanceId: 'spoofed-id',
+      role: 'spoofed-role',
+      lastActivity: 0,
+      connectedAt: 0,
+      variant: 'main',
+      capabilities: [CAPABILITIES.CORE_WRITE],
+    } as any);
+
+    const [instance] = bridge.getInstances();
+    expect(assignedRole).toBe('client-1');
+    expect(instance).toMatchObject({
+      instanceId: 'main-1',
+      role: 'client-1',
+      variant: 'main',
+      capabilities: [CAPABILITIES.CORE_WRITE],
+    });
+    expect(instance.lastActivity).toBeGreaterThan(0);
+    expect(instance.connectedAt).toBeGreaterThan(0);
+  });
+
+  test('diagnoses duplicate plugin instances by role and variant', () => {
     const bridge = new BridgeService();
     bridge.registerInstance('main-1', 'edit', {
       variant: 'main',

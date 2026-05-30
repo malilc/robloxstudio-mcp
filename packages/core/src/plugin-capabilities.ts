@@ -37,7 +37,7 @@ export interface PluginDiagnostic {
   instanceIds?: string[];
 }
 
-const ENDPOINT_CAPABILITIES: Record<string, string[]> = {
+const ENDPOINT_CAPABILITIES: Record<string, readonly string[]> = {
   '/api/create-animation': [CAPABILITIES.ANIMATION_WORKFLOW],
   '/api/list-animations': [CAPABILITIES.ANIMATION_WORKFLOW],
   '/api/bind-animation': [CAPABILITIES.ANIMATION_WORKFLOW],
@@ -62,23 +62,28 @@ const ENDPOINT_CAPABILITIES: Record<string, string[]> = {
   '/api/get-playtest-targets': [CAPABILITIES.PLAYTEST_ORCHESTRATION],
 };
 
-export function normalizeReadyPayload(body: any, serverVersion: string): NormalizedReadyPayload {
-  const variant = body.variant === 'main' || body.variant === 'inspector' ? body.variant : 'legacy';
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function normalizeReadyPayload(body: unknown, _serverVersion: string): NormalizedReadyPayload {
+  const payload = isRecord(body) ? body : {};
+  const variant = payload.variant === 'main' || payload.variant === 'inspector' ? payload.variant : 'legacy';
   return {
-    instanceId: String(body.instanceId ?? 'legacy'),
-    requestedRole: String(body.role ?? 'edit'),
-    pluginVersion: typeof body.pluginVersion === 'string' ? body.pluginVersion : undefined,
-    protocolVersion: typeof body.protocolVersion === 'number' ? body.protocolVersion : 0,
-    buildHash: typeof body.buildHash === 'string' ? body.buildHash : undefined,
+    instanceId: String(payload.instanceId ?? 'legacy'),
+    requestedRole: String(payload.role ?? 'edit'),
+    pluginVersion: typeof payload.pluginVersion === 'string' ? payload.pluginVersion : undefined,
+    protocolVersion: typeof payload.protocolVersion === 'number' ? payload.protocolVersion : 0,
+    buildHash: typeof payload.buildHash === 'string' ? payload.buildHash : undefined,
     variant,
-    capabilities: Array.isArray(body.capabilities) ? body.capabilities.filter((v: unknown): v is string => typeof v === 'string') : [],
-    routes: Array.isArray(body.routes) ? body.routes.filter((v: unknown): v is string => typeof v === 'string') : [],
-    readOnly: body.readOnly === true || variant === 'inspector',
+    capabilities: Array.isArray(payload.capabilities) ? payload.capabilities.filter((v: unknown): v is string => typeof v === 'string') : [],
+    routes: Array.isArray(payload.routes) ? payload.routes.filter((v: unknown): v is string => typeof v === 'string') : [],
+    readOnly: payload.readOnly === true || variant === 'inspector',
   };
 }
 
 export function requiredCapabilitiesForEndpoint(endpoint: string): string[] {
-  return ENDPOINT_CAPABILITIES[endpoint] ?? [];
+  return [...(ENDPOINT_CAPABILITIES[endpoint] ?? [])];
 }
 
 export function diagnosePluginInstances(instances: PluginInstance[]): PluginDiagnostic[] {
