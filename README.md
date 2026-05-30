@@ -35,6 +35,10 @@ Plugin shows "Connected" when ready.
 
 **If tool calls fail:** the server returns specific errors so you can act on them — `Studio plugin not connected` (open Studio & enable HTTP), `Studio plugin became unresponsive` (Studio may be frozen — reactivate the plugin), or `Studio plugin handler timed out` (operation too large — try a narrower scope).
 
+### Compatibility diagnostics
+
+The server and Studio plugin exchange version, build, route, and capability metadata. If Studio loaded an old plugin, a duplicate backup plugin, or the read-only inspector plugin for a write tool, the server returns a specific guided error instead of a generic route failure.
+
 <details>
 <summary>Other MCP clients (Claude Desktop, Cursor, etc.)</summary>
 
@@ -84,6 +88,24 @@ create_animation(parentPath: "game.ReplicatedStorage", name: "Wave", animationId
 bind_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy")
 validate_animation_rig(rigPath: "game.Workspace.Dummy", animationPath: "game.ReplicatedStorage.Wave")
 preview_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy", mode: "edit", duration: 2)
+```
+
+### Animation authoring workflow
+
+Use `create_keyframe_sequence` to create animation data, then add or update keyframes and poses with the keyframe/pose mutation tools. Use `analyze_animation_rig` to compare the sequence with a target rig, and `preview_animation` to validate motion in edit mode or against a connected playtest target.
+
+### Smoke testing
+
+For a local dry run without Studio, run:
+
+```bash
+npm run smoke:mcp
+```
+
+With Roblox Studio open, the plugin connected, and HTTP requests enabled, run:
+
+```bash
+npm run smoke:mcp:live
 ```
 
 <details>

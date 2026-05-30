@@ -74,6 +74,8 @@ Capability names should be stable strings:
 
 Core tool calls will declare required capabilities in a local map. Before dispatch, `StudioHttpClient` or `RobloxStudioTools` checks that the selected target instance supports all required capabilities.
 
+Implemented note: read-only authoring inspection endpoints can remain inspector-safe, while mutating authoring endpoints require both `core.write.v1` and `animation.authoring.v1`.
+
 ### 2. Duplicate Protection
 
 The server will detect duplicate plugin instances by role and variant:
@@ -239,6 +241,8 @@ Requirements:
 - In playtest live mode, start playtest, wait for targets, run target-aware checks, and stop playtest.
 - Dry-run mode uses a mock or local in-process test server to validate client logic without Studio.
 
+Implemented note: the smoke harness is exposed through `npm run smoke:mcp` for dry-run mode and `npm run smoke:mcp:live` for live Studio checks.
+
 ### 7. Studio Plugin UX + Guided Fixes
 
 The plugin UI will expose diagnostics useful to non-expert users:
@@ -367,6 +371,8 @@ Each commit should keep tests passing.
 - Playtest smoke either passes when target clients are available or skips with a clear environment reason.
 - README and `AGENTS.md` describe the new workflows and diagnostics.
 - No temporary test objects remain in Studio after smoke tests.
+
+Implemented note: README now documents production diagnostics, animation authoring workflow, and smoke commands.
 
 ## Design Decisions
 
