@@ -5,6 +5,8 @@ import {
   requiredCapabilitiesForEndpoint,
 } from '../plugin-capabilities.js';
 import { BridgeService } from '../bridge-service.js';
+import { TOOL_HANDLERS } from '../http-server.js';
+import { TOOL_DEFINITIONS } from '../tools/definitions.js';
 
 describe('plugin capability contract', () => {
   test('normalizes legacy ready payloads', () => {
@@ -71,10 +73,26 @@ describe('plugin capability contract', () => {
 
   test('write tool endpoints require core write capability', () => {
     expect(requiredCapabilitiesForEndpoint('/api/create-object')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/create-build')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/generate-build')).toContain(CAPABILITIES.CORE_WRITE);
+    expect(requiredCapabilitiesForEndpoint('/api/upload-asset')).toContain(CAPABILITIES.CORE_WRITE);
     expect(requiredCapabilitiesForEndpoint('/api/start-playtest')).toContain(CAPABILITIES.CORE_WRITE);
     expect(requiredCapabilitiesForEndpoint('/api/stop-playtest')).toContain(CAPABILITIES.CORE_WRITE);
     expect(requiredCapabilitiesForEndpoint('/api/wait-for-playtest-targets')).toContain(CAPABILITIES.CORE_WRITE);
     expect(requiredCapabilitiesForEndpoint('/api/file-tree')).not.toContain(CAPABILITIES.CORE_WRITE);
+  });
+
+  test('all public write handler endpoints require core write capability', () => {
+    const definitionsByName = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool]));
+    const missingCoreWrite = Object.keys(TOOL_HANDLERS)
+      .filter(toolName => definitionsByName.get(toolName)?.category === 'write')
+      .map(toolName => ({
+        toolName,
+        endpoint: `/api/${toolName.replaceAll('_', '-')}`,
+      }))
+      .filter(({ endpoint }) => !requiredCapabilitiesForEndpoint(endpoint).includes(CAPABILITIES.CORE_WRITE));
+
+    expect(missingCoreWrite).toEqual([]);
   });
 
   test('animation workflow write endpoints require workflow and core write capabilities', () => {
