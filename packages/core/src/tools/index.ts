@@ -1380,13 +1380,13 @@ export class RobloxStudioTools {
       throw new Error('animationPath and rigPath are required for preview_animation');
     }
 
-    const { target, ...previewOptions } = options ?? {};
-    const mode = previewOptions.mode ?? 'edit';
+    const { target, mode: requestedMode, ...previewOptions } = options ?? {};
+    const mode = requestedMode ?? 'edit';
     const payload = {
       animationPath,
       rigPath,
-      mode,
       ...previewOptions,
+      mode,
     };
     const requestTarget = mode === 'playtest' ? target : undefined;
     const response = requestTarget !== undefined
