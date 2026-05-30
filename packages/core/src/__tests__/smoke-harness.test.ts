@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-const repoRoot = path.resolve(process.cwd(), '../..');
+const repoRoot = path.resolve(__dirname, '../../../..');
 const scriptPath = path.join(repoRoot, 'scripts', 'smoke-mcp.mjs');
 
 function runSmoke(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
