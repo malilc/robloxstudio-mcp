@@ -13,6 +13,7 @@ type ResolveResult = {
 	issues: string[];
 	warnings: string[];
 	motor6DCount: number;
+	motorRoot?: Instance;
 };
 
 type PreviewRecord = {
@@ -21,6 +22,7 @@ type PreviewRecord = {
 	mode: string;
 	stopped: boolean;
 	fadeTime: number;
+	motorTransforms: Map<Motor6D, CFrame>;
 };
 
 const activePreviews = new Map<string, PreviewRecord>();
@@ -81,8 +83,43 @@ function countMotor6D(root: Instance): number {
 	return count;
 }
 
+function collectMotor6DTransforms(root: Instance): Map<Motor6D, CFrame> {
+	const transforms = new Map<Motor6D, CFrame>();
+	if (root.IsA("Motor6D")) {
+		transforms.set(root, root.Transform);
+	}
+	for (const descendant of root.GetDescendants()) {
+		if (descendant.IsA("Motor6D")) {
+			transforms.set(descendant, descendant.Transform);
+		}
+	}
+	return transforms;
+}
+
 function isUnderWorkspace(instance: Instance): boolean {
 	return instance === game.Workspace || instance.IsDescendantOf(game.Workspace);
+}
+
+function cleanupPreview(previewId: string, record: PreviewRecord, fadeTime?: number) {
+	record.stopped = true;
+
+	pcall(() => {
+		record.track.Stop(fadeTime ?? record.fadeTime);
+	});
+
+	if (record.mode === "edit") {
+		record.motorTransforms.forEach((transform, motor) => {
+			pcall(() => {
+				motor.Transform = transform;
+			});
+		});
+
+		pcall(() => {
+			record.animator.StepAnimations(0);
+		});
+	}
+
+	activePreviews.delete(previewId);
 }
 
 function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResult {
@@ -150,7 +187,9 @@ function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResul
 		}
 	}
 
-	const motorRoot = target.IsA("Animator") && target.Parent ? target.Parent : target;
+	const motorRoot = target.IsA("Animator") && target.Parent
+		? target.Parent
+		: owner?.Parent ?? target;
 	const motor6DCount = countMotor6D(motorRoot);
 	if (motor6DCount === 0) {
 		warnings.push("No Motor6D joints found; animation may not visibly affect this rig");
@@ -164,6 +203,7 @@ function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResul
 		issues,
 		warnings,
 		motor6DCount,
+		motorRoot,
 	};
 }
 
@@ -358,7 +398,7 @@ function validateAnimationRig(requestData: Record<string, unknown>) {
 		? isUnderWorkspace(resolved.animator)
 		: resolved.target !== undefined && isUnderWorkspace(resolved.target);
 
-	if (resolved.animator && !workspaceReady) {
+	if (resolved.target && !isUnderWorkspace(resolved.target)) {
 		issues.push("Animator must be under Workspace before LoadAnimation can run");
 	}
 
@@ -409,6 +449,10 @@ function previewAnimation(requestData: Record<string, unknown>) {
 	const looped = (requestData.looped as boolean) ?? false;
 	const priority = requestData.priority as string | undefined;
 
+	if (mode !== "edit" && mode !== "playtest") {
+		return { error: 'mode must be "edit" or "playtest"' };
+	}
+
 	const [animation, animationError] = getAnimation(animationPath);
 	if (!animation) {
 		return { error: animationError };
@@ -420,40 +464,79 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		return { error: "rigPath is required" };
 	}
 
-	const resolved = resolveAnimator(rigPath, true);
+	const resolved = resolveAnimator(rigPath, false);
 	if (resolved.issues.size() > 0) {
 		return { error: resolved.issues[0], issues: resolved.issues, warnings: resolved.warnings };
 	}
-	if (!resolved.animator) {
-		return { error: "Animator not found" };
+	const targetWorkspaceReady = resolved.target !== undefined && isUnderWorkspace(resolved.target);
+	const ownerWorkspaceReady = resolved.owner !== undefined && isUnderWorkspace(resolved.owner);
+	const animatorWorkspaceReady = resolved.animator !== undefined && isUnderWorkspace(resolved.animator);
+
+	if (resolved.animator && !animatorWorkspaceReady) {
+		return { error: "Animator must be under Workspace before LoadAnimation can run" };
 	}
-	if (!isUnderWorkspace(resolved.animator)) {
+	if (!resolved.animator && (!resolved.owner || (!targetWorkspaceReady && !ownerWorkspaceReady))) {
 		return { error: "Animator must be under Workspace before LoadAnimation can run" };
 	}
 
-	const [loadSuccess, trackOrError] = pcall(() => resolved.animator!.LoadAnimation(animation));
+	let previewRecordingId: string | undefined;
+	let createdPreviewAnimator: Animator | undefined;
+	if (!resolved.animator && resolved.owner) {
+		previewRecordingId = beginRecording(`Create Animator for preview ${animation.Name}`);
+		const [createSuccess, createdAnimator] = pcall(() => {
+			const animator = new Instance("Animator");
+			animator.Parent = resolved.owner;
+			return animator;
+		});
+
+		if (!createSuccess || !createdAnimator) {
+			finishRecording(previewRecordingId, false);
+			return { error: `Failed to create Animator: ${createdAnimator}` };
+		}
+
+		resolved.animator = createdAnimator;
+		createdPreviewAnimator = createdAnimator;
+		resolved.createdAnimator = true;
+	}
+
+	if (!resolved.animator) {
+		return { error: "Animator not found" };
+	}
+	const animator = resolved.animator;
+
+	const [loadSuccess, trackOrError] = pcall(() => animator.LoadAnimation(animation));
 	if (!loadSuccess || !trackOrError) {
+		if (createdPreviewAnimator) {
+			pcall(() => {
+				createdPreviewAnimator.Destroy();
+			});
+		}
+		finishRecording(previewRecordingId, false);
 		return { error: `Failed to load animation: ${trackOrError}` };
 	}
 
 	const track = trackOrError;
+	const warnings = resolved.warnings;
 	track.Looped = looped;
 	if (priority !== undefined) {
-		pcall(() => {
-			const priorityEnum = getAnimationPriority(priority);
-			if (priorityEnum !== undefined) {
+		const priorityEnum = getAnimationPriority(priority);
+		if (priorityEnum !== undefined) {
+			pcall(() => {
 				track.Priority = priorityEnum;
-			}
-		});
+			});
+		} else {
+			warnings.push(`Unknown AnimationPriority: ${priority}`);
+		}
 	}
 
 	const previewId = HttpService.GenerateGUID(false);
 	const record: PreviewRecord = {
 		track,
-		animator: resolved.animator,
+		animator,
 		mode,
 		stopped: false,
 		fadeTime,
+		motorTransforms: collectMotor6DTransforms(resolved.motorRoot ?? resolved.target ?? animator),
 	};
 	activePreviews.set(previewId, record);
 
@@ -461,9 +544,16 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		track.Play(fadeTime, weight, speed);
 	});
 	if (!playSuccess) {
-		activePreviews.delete(previewId);
+		cleanupPreview(previewId, record, 0);
+		if (createdPreviewAnimator) {
+			pcall(() => {
+				createdPreviewAnimator.Destroy();
+			});
+		}
+		finishRecording(previewRecordingId, false);
 		return { error: `Failed to play animation: ${playError}` };
 	}
+	finishRecording(previewRecordingId, true);
 
 	task.spawn(() => {
 		const startedAt = tick();
@@ -482,10 +572,7 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		}
 
 		if (!record.stopped) {
-			pcall(() => {
-				record.track.Stop(record.fadeTime);
-			});
-			activePreviews.delete(previewId);
+			cleanupPreview(previewId, record);
 		}
 	});
 
@@ -493,11 +580,12 @@ function previewAnimation(requestData: Record<string, unknown>) {
 		success: true,
 		previewId,
 		animationPath: getInstancePath(animation),
-		animatorPath: getInstancePath(resolved.animator),
+		animatorPath: getInstancePath(animator),
 		mode,
 		trackLength: track.Length,
 		isPlaying: track.IsPlaying,
-		warnings: resolved.warnings,
+		createdAnimator: resolved.createdAnimator,
+		warnings,
 	};
 }
 
@@ -524,11 +612,7 @@ function stopAnimationPreview(requestData: Record<string, unknown>) {
 			continue;
 		}
 
-		record.stopped = true;
-		pcall(() => {
-			record.track.Stop(fadeTime);
-		});
-		activePreviews.delete(id);
+		cleanupPreview(id, record, fadeTime);
 		stopped.push(id);
 	}
 
