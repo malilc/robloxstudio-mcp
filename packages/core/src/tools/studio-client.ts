@@ -10,7 +10,9 @@ export class StudioHttpClient {
   }
 
   async request(endpoint: string, data: any, target = 'edit'): Promise<any> {
-    if (this.bridge.isLocal()) {
+    const isLocalBridge = this.bridge.isLocal();
+
+    if (isLocalBridge) {
       const health = checkPluginHealth(this.bridge, target);
 
       if (health.status === PluginStatus.NOT_CONNECTED) {
@@ -26,15 +28,14 @@ export class StudioHttpClient {
     }
 
     const required = requiredCapabilitiesForEndpoint(endpoint);
-    const selection = this.bridge.isLocal()
+    const selection = isLocalBridge
       ? this.bridge.selectInstanceForRequest(target, required)
       : {};
     if (selection.error) throw new Error(selection.error);
 
     try {
-      const targetInstanceId = required.length > 0 ? selection.instance?.instanceId : undefined;
-      const response = targetInstanceId
-        ? await this.bridge.sendRequest(endpoint, data, target, targetInstanceId)
+      const response = isLocalBridge
+        ? await this.bridge.sendRequest(endpoint, data, target, selection.instance?.instanceId)
         : await this.bridge.sendRequest(endpoint, data, target);
       if (response && typeof response.error === 'string' && response.error.startsWith('Unknown endpoint:')) {
         throw new Error(`Studio plugin target "${target}" does not support route "${endpoint}". Restart Studio and install the latest MCP plugin artifact.`);

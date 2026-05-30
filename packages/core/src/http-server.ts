@@ -196,7 +196,8 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
 
 
   app.post('/ready', (req, res) => {
-    const payload = normalizeReadyPayload(req.body, serverConfig?.version ?? '0.0.0');
+    const serverVersion = serverConfig?.version ?? '0.0.0';
+    const payload = normalizeReadyPayload(req.body, serverVersion);
     const assignedRole = bridge.registerInstance(payload.instanceId, payload.requestedRole, {
       variant: payload.variant,
       pluginVersion: payload.pluginVersion,
@@ -209,7 +210,7 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
     res.json({
       success: true,
       assignedRole,
-      serverVersion: serverConfig?.version,
+      serverVersion,
       diagnostics: diagnosePluginInstances(bridge.getInstances()),
     });
   });

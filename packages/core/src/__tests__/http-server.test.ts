@@ -46,6 +46,15 @@ describe('HTTP Server', () => {
       expect(app.isPluginConnected()).toBe(true);
     });
 
+    test('/ready returns fallback serverVersion without serverConfig', async () => {
+      const response = await request(app)
+        .post('/ready')
+        .send({ instanceId: 'test-1', role: 'edit' })
+        .expect(200);
+
+      expect(response.body.serverVersion).toBe('0.0.0');
+    });
+
     test('should handle plugin disconnect', async () => {
       await request(app).post('/ready').send({ instanceId: 'test-1', role: 'edit' }).expect(200);
       expect(app.isPluginConnected()).toBe(true);
