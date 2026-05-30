@@ -56,6 +56,7 @@ local BuildHandlers = TS.import(script, script.Parent, "handlers", "BuildHandler
 local AssetHandlers = TS.import(script, script.Parent, "handlers", "AssetHandlers")
 local CaptureHandlers = TS.import(script, script.Parent, "handlers", "CaptureHandlers")
 local InputHandlers = TS.import(script, script.Parent, "handlers", "InputHandlers")
+local AnimationHandlers = TS.import(script, script.Parent, "handlers", "AnimationHandlers")
 local instanceId = HttpService:GenerateGUID(false)
 local assignedRole
 local function detectRole()
@@ -120,6 +121,12 @@ local routeMap = {
 	["/api/search-materials"] = BuildHandlers.searchMaterials,
 	["/api/insert-asset"] = AssetHandlers.insertAsset,
 	["/api/preview-asset"] = AssetHandlers.previewAsset,
+	["/api/create-animation"] = AnimationHandlers.createAnimation,
+	["/api/list-animations"] = AnimationHandlers.listAnimations,
+	["/api/bind-animation"] = AnimationHandlers.bindAnimation,
+	["/api/validate-animation-rig"] = AnimationHandlers.validateAnimationRig,
+	["/api/preview-animation"] = AnimationHandlers.previewAnimation,
+	["/api/stop-animation-preview"] = AnimationHandlers.stopAnimationPreview,
 	["/api/capture-screenshot"] = CaptureHandlers.captureScreenshot,
 	["/api/simulate-mouse-input"] = InputHandlers.simulateMouseInput,
 	["/api/simulate-keyboard-input"] = InputHandlers.simulateKeyboardInput,
@@ -481,6 +488,705 @@ return {
         </Properties>
         <Item class="ModuleScript" referent="4">
           <Properties>
+            <string name="Name">AnimationHandlers</string>
+            <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
+local TS = require(script.Parent.Parent.Parent.include.RuntimeLib)
+local HttpService = TS.import(script, script.Parent.Parent.Parent, "node_modules", "@rbxts", "services").HttpService
+local Utils = TS.import(script, script.Parent.Parent, "Utils")
+local Recording = TS.import(script, script.Parent.Parent, "Recording")
+local _binding = Utils
+local getInstancePath = _binding.getInstancePath
+local getInstanceByPath = _binding.getInstanceByPath
+local _binding_1 = Recording
+local beginRecording = _binding_1.beginRecording
+local finishRecording = _binding_1.finishRecording
+local activePreviews = {}
+local activeEditPreviewByRoot = {}
+local function normalizeAnimationId(animationId)
+	if animationId == nil then
+		return nil
+	end
+	local raw = (string.gsub((string.gsub(tostring(animationId), "^%s+", "")), "%s+$", ""))
+	if raw == "" then
+		return nil
+	end
+	local digitsOnly = string.match(raw, "^(%d+)$")
+	if digitsOnly ~= nil then
+		return `rbxassetid://{digitsOnly}`
+	end
+	return raw
+end
+local function readPositiveNumber(value, fallback, max)
+	local _value = value
+	local _condition = type(_value) == "number"
+	if _condition then
+		_condition = value > 0
+	end
+	if _condition then
+		return if max ~= nil then math.min(value, max) else value
+	end
+	return fallback
+end
+local function getAnimation(animationPath)
+	if not (animationPath ~= "" and animationPath) then
+		return nil, "Animation path is required"
+	end
+	local instance = getInstanceByPath(animationPath)
+	if not instance then
+		return nil, `Animation not found: {animationPath}`
+	end
+	if not instance:IsA("Animation") then
+		return nil, `Instance is not an Animation: {animationPath}`
+	end
+	return instance, nil
+end
+local function findFirstDescendantWhichIsA(root, className)
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA(className) then
+			return descendant
+		end
+	end
+	return nil
+end
+local function countMotor6D(root)
+	local count = 0
+	if root:IsA("Motor6D") then
+		count += 1
+	end
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("Motor6D") then
+			count += 1
+		end
+	end
+	return count
+end
+local function collectMotor6DTransforms(root)
+	local transforms = {}
+	if root:IsA("Motor6D") then
+		local _root = root
+		local _transform = root.Transform
+		transforms[_root] = _transform
+	end
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("Motor6D") then
+			local _transform = descendant.Transform
+			transforms[descendant] = _transform
+		end
+	end
+	return transforms
+end
+local function isUnderWorkspace(instance)
+	return instance == game.Workspace or instance:IsDescendantOf(game.Workspace)
+end
+local function getMotorRoot(target, owner)
+	if owner and owner.Parent then
+		return owner.Parent
+	end
+	if target:IsA("Animator") and target.Parent then
+		local animatorParent = target.Parent
+		if (animatorParent:IsA("Humanoid") or animatorParent:IsA("AnimationController")) and animatorParent.Parent then
+			return animatorParent.Parent
+		end
+		return animatorParent
+	end
+	return target
+end
+local function cleanupPreview(previewId, record, fadeTime)
+	record.stopped = true
+	pcall(function()
+		local _track = record.track
+		local _condition = fadeTime
+		if _condition == nil then
+			_condition = record.fadeTime
+		end
+		_track:Stop(_condition)
+	end)
+	if record.mode == "edit" then
+		local _exp = record.motorTransforms
+		-- ▼ ReadonlyMap.forEach ▼
+		local _callback = function(transform, motor)
+			pcall(function()
+				motor.Transform = transform
+			end)
+		end
+		for _k, _v in _exp do
+			_callback(_v, _k, _exp)
+		end
+		-- ▲ ReadonlyMap.forEach ▲
+		pcall(function()
+			record.animator:StepAnimations(0)
+		end)
+		local _condition = record.motorRootPath
+		if _condition ~= "" and _condition then
+			local _motorRootPath = record.motorRootPath
+			_condition = activeEditPreviewByRoot[_motorRootPath] == previewId
+		end
+		if _condition ~= "" and _condition then
+			local _motorRootPath = record.motorRootPath
+			activeEditPreviewByRoot[_motorRootPath] = nil
+		end
+	end
+	local _previewId = previewId
+	activePreviews[_previewId] = nil
+end
+local function stopExistingEditPreviewForRoot(rootPath, fadeTime)
+	local _rootPath = rootPath
+	local existingPreviewId = activeEditPreviewByRoot[_rootPath]
+	if not (existingPreviewId ~= "" and existingPreviewId) then
+		return nil
+	end
+	local existingRecord = activePreviews[existingPreviewId]
+	if existingRecord then
+		cleanupPreview(existingPreviewId, existingRecord, fadeTime)
+	else
+		local _rootPath_1 = rootPath
+		activeEditPreviewByRoot[_rootPath_1] = nil
+	end
+end
+local function resolveAnimator(rigPath, createAnimator)
+	local issues = {}
+	local warnings = {}
+	local target = getInstanceByPath(rigPath)
+	if not target then
+		return {
+			createdAnimator = false,
+			issues = { `Rig target not found: {rigPath}` },
+			warnings = warnings,
+			motor6DCount = 0,
+		}
+	end
+	local owner
+	local animator
+	if target:IsA("Animator") then
+		animator = target
+		local parent = target.Parent
+		if parent and (parent:IsA("Humanoid") or parent:IsA("AnimationController")) then
+			owner = parent
+		end
+	elseif target:IsA("Humanoid") or target:IsA("AnimationController") then
+		owner = target
+		animator = target:FindFirstChildOfClass("Animator")
+	else
+		local humanoid = if target:IsA("Model") then findFirstDescendantWhichIsA(target, "Humanoid") else nil
+		local controller = if target:IsA("Model") then findFirstDescendantWhichIsA(target, "AnimationController") else nil
+		local existingAnimator = findFirstDescendantWhichIsA(target, "Animator")
+		if humanoid then
+			owner = humanoid
+			animator = humanoid:FindFirstChildOfClass("Animator")
+		elseif controller then
+			owner = controller
+			animator = controller:FindFirstChildOfClass("Animator")
+		elseif existingAnimator then
+			animator = existingAnimator
+			local parent = existingAnimator.Parent
+			if parent and (parent:IsA("Humanoid") or parent:IsA("AnimationController")) then
+				owner = parent
+			end
+		end
+	end
+	if not owner and not animator then
+		table.insert(issues, "No Humanoid, AnimationController, or Animator found under rig")
+	end
+	local createdAnimator = false
+	if not animator and owner then
+		if createAnimator then
+			animator = Instance.new("Animator")
+			animator.Parent = owner
+			createdAnimator = true
+		else
+			table.insert(warnings, "Animator missing; call bind_animation with createAnimator true to create one")
+		end
+	end
+	local motorRoot = getMotorRoot(target, owner)
+	local motor6DCount = countMotor6D(motorRoot)
+	if motor6DCount == 0 then
+		table.insert(warnings, "No Motor6D joints found; animation may not visibly affect this rig")
+	end
+	return {
+		target = target,
+		owner = owner,
+		animator = animator,
+		createdAnimator = createdAnimator,
+		issues = issues,
+		warnings = warnings,
+		motor6DCount = motor6DCount,
+		motorRoot = motorRoot,
+	}
+end
+local function getAnimationPriority(priority)
+	return (Enum.AnimationPriority)[priority]
+end
+local function createAnimation(requestData)
+	local parentPath = requestData.parentPath
+	local _condition = (requestData.name)
+	if _condition == nil then
+		_condition = "Animation"
+	end
+	local name = _condition
+	local normalizedAnimationId = normalizeAnimationId(requestData.animationId)
+	if not (parentPath ~= "" and parentPath) then
+		return {
+			error = "parentPath is required",
+		}
+	end
+	local parent = getInstanceByPath(parentPath)
+	if not parent then
+		return {
+			error = `Parent instance not found: {parentPath}`,
+		}
+	end
+	local recordingId = beginRecording(`Create Animation {name}`)
+	local success, result = pcall(function()
+		local animation = Instance.new("Animation")
+		animation.Name = name
+		if normalizedAnimationId ~= nil then
+			animation.AnimationId = normalizedAnimationId
+		end
+		animation.Parent = parent
+		return {
+			success = true,
+			animationPath = getInstancePath(animation),
+			name = animation.Name,
+			animationId = animation.AnimationId,
+			message = "Animation created successfully",
+		}
+	end)
+	finishRecording(recordingId, success)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to create animation: {result}`,
+	}
+end
+local function listAnimations(requestData)
+	local _condition = (requestData.rootPath)
+	if _condition == nil then
+		_condition = "game"
+	end
+	local rootPath = _condition
+	local maxResults = readPositiveNumber(requestData.maxResults, 100)
+	local root = getInstanceByPath(rootPath)
+	if not root then
+		return {
+			error = `Root instance not found: {rootPath}`,
+		}
+	end
+	local animations = {}
+	local animators = {}
+	local humanoids = {}
+	local animationControllers = {}
+	local total = 0
+	local truncated = false
+	local function pushResult(list, value)
+		if total >= maxResults then
+			truncated = true
+			return nil
+		end
+		local _list = list
+		local _value = value
+		table.insert(_list, _value)
+		total += 1
+	end
+	local function scan(instance)
+		if truncated then
+			return nil
+		end
+		if instance:IsA("Animation") then
+			pushResult(animations, {
+				name = instance.Name,
+				path = getInstancePath(instance),
+				animationId = tostring(instance.AnimationId),
+			})
+		elseif instance:IsA("Animator") then
+			pushResult(animators, {
+				name = instance.Name,
+				path = getInstancePath(instance),
+				parent = if instance.Parent then getInstancePath(instance.Parent) else nil,
+			})
+		elseif instance:IsA("Humanoid") then
+			pushResult(humanoids, {
+				name = instance.Name,
+				path = getInstancePath(instance),
+				hasAnimator = instance:FindFirstChildOfClass("Animator") ~= nil,
+			})
+		elseif instance:IsA("AnimationController") then
+			pushResult(animationControllers, {
+				name = instance.Name,
+				path = getInstancePath(instance),
+				hasAnimator = instance:FindFirstChildOfClass("Animator") ~= nil,
+			})
+		end
+		for _, child in instance:GetChildren() do
+			if truncated then
+				return nil
+			end
+			scan(child)
+		end
+	end
+	scan(root)
+	return {
+		success = true,
+		rootPath = rootPath,
+		animations = animations,
+		animators = animators,
+		humanoids = humanoids,
+		animationControllers = animationControllers,
+		count = total,
+		truncated = truncated,
+		nextHint = if truncated then "Call list_animations with a narrower rootPath or higher maxResults." else nil,
+	}
+end
+local function bindAnimation(requestData)
+	local animationPath = requestData.animationPath
+	local rigPath = requestData.rigPath
+	local createAnimatorFlag = requestData.createAnimator ~= false
+	local animation, animationError = getAnimation(animationPath)
+	if not animation then
+		return {
+			error = animationError,
+		}
+	end
+	if not (rigPath ~= "" and rigPath) then
+		return {
+			error = "rigPath is required",
+		}
+	end
+	local recordingId = beginRecording(`Bind Animation {animation.Name}`)
+	local success, result = pcall(function()
+		local resolved = resolveAnimator(rigPath, createAnimatorFlag)
+		if #resolved.issues > 0 then
+			return {
+				success = false,
+				error = resolved.issues[1],
+				issues = resolved.issues,
+				warnings = resolved.warnings,
+			}
+		end
+		if not resolved.animator then
+			return {
+				success = false,
+				error = "Animator missing and createAnimator is false",
+				issues = { "Animator missing and createAnimator is false" },
+				warnings = resolved.warnings,
+			}
+		end
+		if animation.AnimationId == "" then
+			local _exp = resolved.warnings
+			table.insert(_exp, "AnimationId is empty; preview_animation requires a valid AnimationId")
+		end
+		return {
+			success = true,
+			animationPath = getInstancePath(animation),
+			rigPath = rigPath,
+			animatorPath = getInstancePath(resolved.animator),
+			ownerPath = if resolved.owner then getInstancePath(resolved.owner) else nil,
+			createdAnimator = resolved.createdAnimator,
+			motor6DCount = resolved.motor6DCount,
+			warnings = resolved.warnings,
+		}
+	end)
+	finishRecording(recordingId, success and result.success == true)
+	if success then
+		return result
+	end
+	return {
+		error = `Failed to bind animation: {result}`,
+	}
+end
+local function validateAnimationRig(requestData)
+	local rigPath = requestData.rigPath
+	local animationPath = requestData.animationPath
+	if not (rigPath ~= "" and rigPath) then
+		return {
+			error = "rigPath is required",
+		}
+	end
+	local issues = {}
+	local warnings = {}
+	local resolved = resolveAnimator(rigPath, false)
+	for _, issue in resolved.issues do
+		table.insert(issues, issue)
+	end
+	for _, warning in resolved.warnings do
+		table.insert(warnings, warning)
+	end
+	local workspaceReady = if resolved.animator then isUnderWorkspace(resolved.animator) else resolved.target ~= nil and isUnderWorkspace(resolved.target)
+	if resolved.target and not isUnderWorkspace(resolved.target) then
+		table.insert(issues, "Animator must be under Workspace before LoadAnimation can run")
+	end
+	if not resolved.animator and resolved.owner then
+		local hasMissingAnimatorWarning = false
+		for _, warning in warnings do
+			if (string.find(warning, "Animator missing")) ~= nil then
+				hasMissingAnimatorWarning = true
+				break
+			end
+		end
+		if not hasMissingAnimatorWarning then
+			table.insert(warnings, "Animator is missing but bind_animation can create one")
+		end
+	end
+	local animationInfo
+	if animationPath ~= nil and animationPath ~= "" then
+		local animation, animationError = getAnimation(animationPath)
+		if not animation then
+			local _condition = animationError
+			if _condition == nil then
+				_condition = `Animation not found: {animationPath}`
+			end
+			table.insert(issues, _condition)
+		else
+			if animation.AnimationId == "" then
+				table.insert(issues, "AnimationId is required before previewing")
+			end
+			animationInfo = {
+				path = getInstancePath(animation),
+				name = animation.Name,
+				animationId = tostring(animation.AnimationId),
+			}
+		end
+	end
+	return {
+		success = #issues == 0,
+		issues = issues,
+		warnings = warnings,
+		resolved = {
+			targetPath = if resolved.target then getInstancePath(resolved.target) else nil,
+			ownerPath = if resolved.owner then getInstancePath(resolved.owner) else nil,
+			animatorPath = if resolved.animator then getInstancePath(resolved.animator) else nil,
+			workspaceReady = workspaceReady,
+			motor6DCount = resolved.motor6DCount,
+			animation = animationInfo,
+		},
+	}
+end
+local function previewAnimation(requestData)
+	local animationPath = requestData.animationPath
+	local rigPath = requestData.rigPath
+	local _condition = (requestData.mode)
+	if _condition == nil then
+		_condition = "edit"
+	end
+	local mode = _condition
+	local duration = readPositiveNumber(requestData.duration, 2, 10)
+	local fadeTime = readPositiveNumber(requestData.fadeTime, 0.1, 5)
+	local weight = readPositiveNumber(requestData.weight, 1)
+	local speed = readPositiveNumber(requestData.speed, 1)
+	local _condition_1 = (requestData.looped)
+	if _condition_1 == nil then
+		_condition_1 = false
+	end
+	local looped = _condition_1
+	local priority = requestData.priority
+	if mode ~= "edit" and mode ~= "playtest" then
+		return {
+			error = 'mode must be "edit" or "playtest"',
+		}
+	end
+	local animation, animationError = getAnimation(animationPath)
+	if not animation then
+		return {
+			error = animationError,
+		}
+	end
+	if animation.AnimationId == "" then
+		return {
+			error = "AnimationId is required before previewing",
+		}
+	end
+	if not (rigPath ~= "" and rigPath) then
+		return {
+			error = "rigPath is required",
+		}
+	end
+	local resolved = resolveAnimator(rigPath, false)
+	if #resolved.issues > 0 then
+		return {
+			error = resolved.issues[1],
+			issues = resolved.issues,
+			warnings = resolved.warnings,
+		}
+	end
+	local targetWorkspaceReady = resolved.target ~= nil and isUnderWorkspace(resolved.target)
+	local ownerWorkspaceReady = resolved.owner ~= nil and isUnderWorkspace(resolved.owner)
+	local animatorWorkspaceReady = resolved.animator ~= nil and isUnderWorkspace(resolved.animator)
+	if resolved.animator and not animatorWorkspaceReady then
+		return {
+			error = "Animator must be under Workspace before LoadAnimation can run",
+		}
+	end
+	if not resolved.animator and (not resolved.owner or (not targetWorkspaceReady and not ownerWorkspaceReady)) then
+		return {
+			error = "Animator must be under Workspace before LoadAnimation can run",
+		}
+	end
+	local previewRecordingId
+	local createdPreviewAnimator
+	if not resolved.animator and resolved.owner then
+		previewRecordingId = beginRecording(`Create Animator for preview {animation.Name}`)
+		local createSuccess, createdAnimator = pcall(function()
+			local animator = Instance.new("Animator")
+			animator.Parent = resolved.owner
+			return animator
+		end)
+		if not createSuccess or not createdAnimator then
+			finishRecording(previewRecordingId, false)
+			return {
+				error = `Failed to create Animator: {createdAnimator}`,
+			}
+		end
+		resolved.animator = createdAnimator
+		createdPreviewAnimator = createdAnimator
+		resolved.createdAnimator = true
+	end
+	if not resolved.animator then
+		return {
+			error = "Animator not found",
+		}
+	end
+	local animator = resolved.animator
+	local motorRoot = resolved.motorRoot or resolved.target or animator
+	local motorRootPath = getInstancePath(motorRoot)
+	if mode == "edit" then
+		stopExistingEditPreviewForRoot(motorRootPath, fadeTime)
+	end
+	local loadSuccess, trackOrError = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	if not loadSuccess or not trackOrError then
+		if createdPreviewAnimator then
+			pcall(function()
+				createdPreviewAnimator:Destroy()
+			end)
+		end
+		finishRecording(previewRecordingId, false)
+		return {
+			error = `Failed to load animation: {trackOrError}`,
+		}
+	end
+	local track = trackOrError
+	local warnings = resolved.warnings
+	track.Looped = looped
+	if priority ~= nil then
+		local priorityEnum = getAnimationPriority(priority)
+		if priorityEnum ~= nil then
+			pcall(function()
+				track.Priority = priorityEnum
+			end)
+		else
+			local _arg0 = `Unknown AnimationPriority: {priority}`
+			table.insert(warnings, _arg0)
+		end
+	end
+	local previewId = HttpService:GenerateGUID(false)
+	local record = {
+		track = track,
+		animator = animator,
+		mode = mode,
+		stopped = false,
+		fadeTime = fadeTime,
+		motorTransforms = collectMotor6DTransforms(motorRoot),
+		motorRootPath = if mode == "edit" then motorRootPath else nil,
+	}
+	activePreviews[previewId] = record
+	if mode == "edit" then
+		activeEditPreviewByRoot[motorRootPath] = previewId
+	end
+	local playSuccess, playError = pcall(function()
+		track:Play(fadeTime, weight, speed)
+	end)
+	if not playSuccess then
+		cleanupPreview(previewId, record, 0)
+		if createdPreviewAnimator then
+			pcall(function()
+				createdPreviewAnimator:Destroy()
+			end)
+		end
+		finishRecording(previewRecordingId, false)
+		return {
+			error = `Failed to play animation: {playError}`,
+		}
+	end
+	finishRecording(previewRecordingId, true)
+	task.spawn(function()
+		local startedAt = tick()
+		local lastStep = startedAt
+		while not record.stopped and tick() - startedAt < duration do
+			if record.mode == "edit" then
+				local now = tick()
+				local deltaTime = math.max(0, math.min(now - lastStep, 1 / 15))
+				lastStep = now
+				pcall(function()
+					record.animator:StepAnimations(deltaTime)
+				end)
+			end
+			task.wait()
+		end
+		if not record.stopped then
+			cleanupPreview(previewId, record)
+		end
+	end)
+	return {
+		success = true,
+		previewId = previewId,
+		animationPath = getInstancePath(animation),
+		animatorPath = getInstancePath(animator),
+		mode = mode,
+		trackLength = track.Length,
+		isPlaying = track.IsPlaying,
+		createdAnimator = resolved.createdAnimator,
+		warnings = warnings,
+	}
+end
+local function stopAnimationPreview(requestData)
+	local previewId = requestData.previewId
+	local fadeTime = readPositiveNumber(requestData.fadeTime, 0.1, 5)
+	local idsToStop = {}
+	if previewId ~= nil and previewId ~= "" then
+		table.insert(idsToStop, previewId)
+	else
+		-- ▼ ReadonlyMap.forEach ▼
+		local _callback = function(_record, id)
+			local _id = id
+			table.insert(idsToStop, _id)
+		end
+		for _k, _v in activePreviews do
+			_callback(_v, _k, activePreviews)
+		end
+		-- ▲ ReadonlyMap.forEach ▲
+	end
+	local stopped = {}
+	local missing = {}
+	for _, id in idsToStop do
+		local record = activePreviews[id]
+		if not record then
+			table.insert(missing, id)
+			continue
+		end
+		cleanupPreview(id, record, fadeTime)
+		table.insert(stopped, id)
+	end
+	return {
+		success = true,
+		stoppedCount = #stopped,
+		stopped = stopped,
+		missing = missing,
+	}
+end
+return {
+	createAnimation = createAnimation,
+	listAnimations = listAnimations,
+	bindAnimation = bindAnimation,
+	validateAnimationRig = validateAnimationRig,
+	previewAnimation = previewAnimation,
+	stopAnimationPreview = stopAnimationPreview,
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="5">
+          <Properties>
             <string name="Name">AssetHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
 local TS = require(script.Parent.Parent.Parent.include.RuntimeLib)
@@ -765,7 +1471,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="5">
+        <Item class="ModuleScript" referent="6">
           <Properties>
             <string name="Name">BuildHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -1330,7 +2036,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="6">
+        <Item class="ModuleScript" referent="7">
           <Properties>
             <string name="Name">CaptureHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -1496,7 +2202,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="7">
+        <Item class="ModuleScript" referent="8">
           <Properties>
             <string name="Name">InputHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -1650,7 +2356,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="8">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">InstanceHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2157,7 +2863,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">MetadataHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2740,7 +3446,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">PropertyHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -2992,7 +3698,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">QueryHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -4019,7 +4725,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">ScriptHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -4715,7 +5421,7 @@ return {
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">TestHandlers</string>
             <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5030,7 +5736,7 @@ return {
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">Recording</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5060,7 +5766,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">State</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5156,7 +5862,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">UI</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -5876,7 +6582,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Utils</string>
           <string name="Source"><![CDATA[-- Compiled with roblox-ts v3.0.0
@@ -6406,11 +7112,11 @@ return {
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="21">
+    <Item class="Folder" referent="22">
       <Properties>
         <string name="Name">include</string>
       </Properties>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Promise</string>
           <string name="Source"><![CDATA[--[[
@@ -8484,7 +9190,7 @@ return Promise
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">RuntimeLib</string>
           <string name="Source"><![CDATA[local Promise = require(script.Parent.Promise)
@@ -8751,15 +9457,15 @@ return TS
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="22">
+    <Item class="Folder" referent="23">
       <Properties>
         <string name="Name">node_modules</string>
       </Properties>
-      <Item class="Folder" referent="23">
+      <Item class="Folder" referent="24">
         <Properties>
           <string name="Name">@rbxts</string>
         </Properties>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">services</string>
           <string name="Source"><![CDATA[return setmetatable({}, {
