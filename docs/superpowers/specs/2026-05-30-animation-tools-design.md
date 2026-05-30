@@ -138,7 +138,7 @@ Inputs:
 - `speed`: optional, default `1`
 - `looped`: optional, default `false`
 - `priority`: optional Roblox animation priority name
-- `target`: required playtest target when `mode` is `playtest`, for example `server` or `client-1`
+- `target`: required playtest target when `mode` is `playtest`; must be `server` or `client-<number>`, for example `client-1`
 
 Edit-mode behavior:
 
@@ -224,7 +224,7 @@ Modify `packages/core/src/tools/index.ts` to add methods that:
 
 - Validate required fields at the MCP layer.
 - Forward payloads to the matching plugin endpoint.
-- Pass target only for playtest preview when supplied.
+- Require a valid `target` for playtest previews and pass it only when `mode` is `playtest`.
 
 Modify `packages/core/src/http-server.ts` to add `TOOL_HANDLERS` mappings.
 
@@ -239,6 +239,8 @@ Errors should be short, specific, and actionable:
 - `Rig target not found: <path>`
 - `No Humanoid, AnimationController, or Animator found under rig`
 - `Animator must be under Workspace before LoadAnimation can run`
+- `target is required when preview_animation mode is "playtest"`
+- `target must be "server" or "client-<number>" when preview_animation mode is "playtest"`
 - `No Motor6D joints found; animation may not visibly affect this rig`
 - `No connected playtest target: <target>`
 

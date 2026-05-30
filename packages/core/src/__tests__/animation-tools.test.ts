@@ -21,6 +21,11 @@ function createToolsWithMockedBridge() {
 }
 
 describe('animation tool definitions', () => {
+  test('keeps documented tool counts in sync', () => {
+    expect(TOOL_DEFINITIONS).toHaveLength(70);
+    expect(getReadOnlyTools()).toHaveLength(33);
+  });
+
   test('registers the animation workflow tool set', () => {
     const byName = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool]));
 
@@ -199,6 +204,20 @@ describe('RobloxStudioTools animation methods', () => {
     ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
       mode: 'playtest',
     }))).rejects.toThrow('target is required when preview_animation mode is "playtest"');
+  });
+
+  test('previewAnimation rejects invalid playtest targets', async () => {
+    const { tools } = createToolsWithMockedBridge();
+    const invalidTargets = ['', '   ', 'edit', 'client-one'];
+
+    for (const target of invalidTargets) {
+      await expect(Promise.resolve().then(() => (
+        tools as any
+      ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+        mode: 'playtest',
+        target,
+      }))).rejects.toThrow('target must be "server" or "client-<number>" when preview_animation mode is "playtest"');
+    }
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {

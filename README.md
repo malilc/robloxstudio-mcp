@@ -74,7 +74,7 @@ The write-capable MCP server includes animation workflow helpers:
 - `list_animations` finds Animations, Animators, Humanoids, and AnimationControllers.
 - `bind_animation` resolves or creates the `Animator` needed for playback.
 - `validate_animation_rig` checks whether a rig and animation are ready to preview.
-- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target`.
+- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target` (`server` or `client-<number>`).
 - `stop_animation_preview` stops active MCP-started previews. Pass `target` when stopping a playtest preview.
 
 Example request sequence:

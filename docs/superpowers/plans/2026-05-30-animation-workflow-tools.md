@@ -68,6 +68,11 @@ function createToolsWithMockedBridge() {
 }
 
 describe('animation tool definitions', () => {
+  test('keeps documented tool counts in sync', () => {
+    expect(TOOL_DEFINITIONS).toHaveLength(70);
+    expect(getReadOnlyTools()).toHaveLength(33);
+  });
+
   test('registers the animation workflow tool set', () => {
     const byName = new Map(TOOL_DEFINITIONS.map(tool => [tool.name, tool]));
 
@@ -246,6 +251,20 @@ describe('RobloxStudioTools animation methods', () => {
     ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
       mode: 'playtest',
     }))).rejects.toThrow('target is required when preview_animation mode is "playtest"');
+  });
+
+  test('previewAnimation rejects invalid playtest targets', async () => {
+    const { tools } = createToolsWithMockedBridge();
+    const invalidTargets = ['', '   ', 'edit', 'client-one'];
+
+    for (const target of invalidTargets) {
+      await expect(Promise.resolve().then(() => (
+        tools as any
+      ).previewAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+        mode: 'playtest',
+        target,
+      }))).rejects.toThrow('target must be "server" or "client-<number>" when preview_animation mode is "playtest"');
+    }
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {
@@ -435,7 +454,7 @@ In `packages/core/src/tools/definitions.ts`, insert this block before the `// ==
         },
         target: {
           type: 'string',
-          description: 'Playtest target when mode is playtest, e.g. server or client-1. Required for playtest mode.'
+          description: 'Playtest target when mode is playtest. Required for playtest mode; must be "server" or "client-<number>".'
         }
       },
       required: ['animationPath', 'rigPath']
@@ -515,6 +534,19 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
   }
 
+  private normalizePlaytestPreviewTarget(target: string | undefined): string {
+    if (target === undefined) {
+      throw new Error('target is required when preview_animation mode is "playtest"');
+    }
+
+    const normalized = target.trim();
+    if (!/^(server|client-[1-9]\d*)$/.test(normalized)) {
+      throw new Error('target must be "server" or "client-<number>" when preview_animation mode is "playtest"');
+    }
+
+    return normalized;
+  }
+
   async previewAnimation(
     animationPath: string,
     rigPath: string,
@@ -536,10 +568,7 @@ In `packages/core/src/tools/index.ts`, insert these methods before the `// === A
     const { target, mode: requestedMode, ...previewOptions } = options ?? {};
     const mode = requestedMode ?? 'edit';
     const payload = { animationPath, rigPath, ...previewOptions, mode };
-    const requestTarget = mode === 'playtest' ? target : undefined;
-    if (mode === 'playtest' && requestTarget === undefined) {
-      throw new Error('target is required when preview_animation mode is "playtest"');
-    }
+    const requestTarget = mode === 'playtest' ? this.normalizePlaytestPreviewTarget(target) : undefined;
 
     const response = requestTarget !== undefined
       ? await this.client.request('/api/preview-animation', payload, requestTarget)
@@ -1218,7 +1247,7 @@ The write-capable MCP server includes animation workflow helpers:
 - `list_animations` finds Animations, Animators, Humanoids, and AnimationControllers.
 - `bind_animation` resolves or creates the `Animator` needed for playback.
 - `validate_animation_rig` checks whether a rig and animation are ready to preview.
-- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target`.
+- `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target` (`server` or `client-<number>`).
 - `stop_animation_preview` stops active MCP-started previews. Pass `target` when stopping a playtest preview.
 
 Example request sequence:

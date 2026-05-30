@@ -28,6 +28,19 @@ function encodePngFromRgbaResponse(response: RawImageCaptureResponse): Buffer {
   return rgbaToPng(rgbaBuffer, response.width, response.height);
 }
 
+function normalizePlaytestPreviewTarget(target: string | undefined): string {
+  if (target === undefined) {
+    throw new Error('target is required when preview_animation mode is "playtest"');
+  }
+
+  const normalized = target.trim();
+  if (!/^(server|client-[1-9]\d*)$/.test(normalized)) {
+    throw new Error('target must be "server" or "client-<number>" when preview_animation mode is "playtest"');
+  }
+
+  return normalized;
+}
+
 export class RobloxStudioTools {
   private client: StudioHttpClient;
   private bridge: BridgeService;
@@ -1388,10 +1401,7 @@ export class RobloxStudioTools {
       ...previewOptions,
       mode,
     };
-    const requestTarget = mode === 'playtest' ? target : undefined;
-    if (mode === 'playtest' && requestTarget === undefined) {
-      throw new Error('target is required when preview_animation mode is "playtest"');
-    }
+    const requestTarget = mode === 'playtest' ? normalizePlaytestPreviewTarget(target) : undefined;
     const response = requestTarget !== undefined
       ? await this.client.request('/api/preview-animation', payload, requestTarget)
       : await this.client.request('/api/preview-animation', payload);
