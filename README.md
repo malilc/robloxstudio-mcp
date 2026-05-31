@@ -106,11 +106,26 @@ For a local dry run without Studio, run:
 npm run smoke:mcp
 ```
 
+The smoke harness supports suite selection, JSON reports, and visual artifacts:
+
+```bash
+node scripts/smoke-mcp.mjs --mode dry-run --suite all --json tmp/smoke-report.json
+node scripts/smoke-mcp.mjs --mode dry-run --suite visual --artifacts tmp/smoke-artifacts --json tmp/smoke-report.json
+```
+
 With Roblox Studio open, the plugin connected, and HTTP requests enabled, run:
 
 ```bash
 npm run smoke:mcp:live
 ```
+
+For animation visual review, run:
+
+```bash
+npm run smoke:mcp:live:visual
+```
+
+Visual smoke artifacts include frame PNGs, metadata JSON, and an HTML contact sheet. Known environment-limited checks, such as Creator Store auth-dependent tools or VirtualInputManager input simulation, are reported as `blocked` instead of `failed`.
 
 <details>
 <summary><strong>Inspector Edition (Read-Only)</strong></summary>

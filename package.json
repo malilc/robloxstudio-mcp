@@ -22,7 +22,9 @@
     "test:watch": "npm run test:watch -w packages/core",
     "test:coverage": "npm run test:coverage -w packages/core",
     "smoke:mcp": "node scripts/smoke-mcp.mjs --mode dry-run",
+    "smoke:mcp:visual": "node scripts/smoke-mcp.mjs --mode dry-run --suite visual --artifacts tmp/smoke-artifacts --json tmp/smoke-report.json",
     "smoke:mcp:live": "node scripts/smoke-mcp.mjs --mode live --url http://localhost:58741",
+    "smoke:mcp:live:visual": "node scripts/smoke-mcp.mjs --mode live --suite core,animation,visual --url http://localhost:58741 --artifacts tmp/live-smoke-artifacts --json tmp/live-smoke-report.json",
     "publish:all": "node scripts/publish.mjs"
   },
   "devDependencies": {
