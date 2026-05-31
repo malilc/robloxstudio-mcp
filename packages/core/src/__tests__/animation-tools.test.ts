@@ -10,6 +10,8 @@ const animationToolNames = [
   'validate_animation_rig',
   'analyze_animation_rig',
   'preview_animation',
+  'capture_animation_frames',
+  'evaluate_animation',
   'stop_animation_preview',
 ];
 
@@ -23,7 +25,7 @@ function createToolsWithMockedBridge() {
 
 describe('animation tool definitions', () => {
   test('keeps documented tool counts in sync', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(86);
+    expect(TOOL_DEFINITIONS).toHaveLength(88);
     expect(getReadOnlyTools()).toHaveLength(37);
   });
 
@@ -45,6 +47,8 @@ describe('animation tool definitions', () => {
     expect(categories.get('validate_animation_rig')).toBe('read');
     expect(categories.get('analyze_animation_rig')).toBe('read');
     expect(categories.get('preview_animation')).toBe('write');
+    expect(categories.get('capture_animation_frames')).toBe('write');
+    expect(categories.get('evaluate_animation')).toBe('write');
     expect(categories.get('stop_animation_preview')).toBe('write');
   });
 
@@ -57,6 +61,8 @@ describe('animation tool definitions', () => {
     expect(readOnlyNames).not.toContain('create_animation');
     expect(readOnlyNames).not.toContain('bind_animation');
     expect(readOnlyNames).not.toContain('preview_animation');
+    expect(readOnlyNames).not.toContain('capture_animation_frames');
+    expect(readOnlyNames).not.toContain('evaluate_animation');
     expect(readOnlyNames).not.toContain('stop_animation_preview');
   });
 });
@@ -239,6 +245,114 @@ describe('RobloxStudioTools animation methods', () => {
         target,
       }))).rejects.toThrow('target must be "server" or "client-<number>" when preview_animation mode is "playtest"');
     }
+  });
+
+  test('captureAnimationFrames validates animationPath and rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).captureAnimationFrames('', 'game.Workspace.Rig')))
+      .rejects.toThrow('animationPath and rigPath are required for capture_animation_frames');
+    await expect(Promise.resolve().then(() => (tools as any).captureAnimationFrames('game.ReplicatedStorage.Wave', '')))
+      .rejects.toThrow('animationPath and rigPath are required for capture_animation_frames');
+  });
+
+  test('captureAnimationFrames forwards sampling options to edit context', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).captureAnimationFrames('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      frameCount: 3,
+      duration: 1,
+      maxWidth: 320,
+      maxHeight: 240,
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/capture-animation-frames', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      frameCount: 3,
+      duration: 1,
+      maxWidth: 320,
+      maxHeight: 240,
+    }, 'edit');
+  });
+
+  test('captureAnimationFrames returns metadata plus PNG frame images', async () => {
+    const rawPixel = Buffer.from([255, 0, 0, 255]).toString('base64');
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+    sendRequest.mockResolvedValueOnce({
+      success: true,
+      frameCount: 1,
+      frames: [{
+        index: 0,
+        timestamp: 0,
+        width: 1,
+        height: 1,
+        data: rawPixel,
+      }],
+    });
+
+    const result = await (tools as any).captureAnimationFrames('game.ReplicatedStorage.Wave', 'game.Workspace.Rig');
+    const metadata = JSON.parse(result.content[0].text);
+
+    expect(metadata).toMatchObject({ success: true, frameCount: 1 });
+    expect(metadata.frames[0]).toMatchObject({ index: 0, timestamp: 0, width: 1, height: 1 });
+    expect(metadata.frames[0]).not.toHaveProperty('data');
+    expect(result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+    expect(typeof result.content[1].data).toBe('string');
+  });
+
+  test('evaluateAnimation validates animationPath and rigPath', async () => {
+    const { tools } = createToolsWithMockedBridge();
+
+    await expect(Promise.resolve().then(() => (tools as any).evaluateAnimation('', 'game.Workspace.Rig')))
+      .rejects.toThrow('animationPath and rigPath are required for evaluate_animation');
+    await expect(Promise.resolve().then(() => (tools as any).evaluateAnimation('game.ReplicatedStorage.Wave', '')))
+      .rejects.toThrow('animationPath and rigPath are required for evaluate_animation');
+  });
+
+  test('evaluateAnimation forwards expectations and sampling options to edit context', async () => {
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+
+    await (tools as any).evaluateAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig', {
+      expectedDescription: 'dance with raised arms',
+      frameCount: 3,
+      duration: 1,
+    });
+
+    expect(sendRequest).toHaveBeenCalledWith('/api/evaluate-animation', {
+      animationPath: 'game.ReplicatedStorage.Wave',
+      rigPath: 'game.Workspace.Rig',
+      expectedDescription: 'dance with raised arms',
+      frameCount: 3,
+      duration: 1,
+    }, 'edit');
+  });
+
+  test('evaluateAnimation returns structured checks plus PNG frame evidence', async () => {
+    const rawPixel = Buffer.from([0, 255, 0, 255]).toString('base64');
+    const { sendRequest, tools } = createToolsWithMockedBridge();
+    sendRequest.mockResolvedValueOnce({
+      success: true,
+      status: 'warn',
+      checks: [{ name: 'rig_loaded', status: 'pass' }],
+      frames: [{
+        index: 0,
+        timestamp: 0,
+        width: 1,
+        height: 1,
+        data: rawPixel,
+      }],
+    });
+
+    const result = await (tools as any).evaluateAnimation('game.ReplicatedStorage.Wave', 'game.Workspace.Rig');
+    const metadata = JSON.parse(result.content[0].text);
+
+    expect(metadata).toMatchObject({ success: true, status: 'warn' });
+    expect(metadata.checks).toEqual([{ name: 'rig_loaded', status: 'pass' }]);
+    expect(metadata.frames[0]).toMatchObject({ index: 0, timestamp: 0, width: 1, height: 1 });
+    expect(metadata.frames[0]).not.toHaveProperty('data');
+    expect(result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png' });
+    expect(typeof result.content[1].data).toBe('string');
   });
 
   test('stopAnimationPreview forwards previewId and fadeTime', async () => {

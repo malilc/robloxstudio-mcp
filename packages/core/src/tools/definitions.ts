@@ -1442,6 +1442,130 @@ part(0,2,0,2,1,1,"b")`,
     }
   },
   {
+    name: 'capture_animation_frames',
+    category: 'write',
+    description: 'Sample an Animation on a rig in edit mode and return captured PNG frame evidence plus frame metadata for visual review.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        animationPath: {
+          type: 'string',
+          description: 'Path to an Animation instance with a valid AnimationId'
+        },
+        rigPath: {
+          type: 'string',
+          description: 'Path to a rig Model, Humanoid, AnimationController, or Animator under Workspace'
+        },
+        timestamps: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Specific animation timeline timestamps in seconds to capture. Overrides frameCount/duration.'
+        },
+        frameCount: {
+          type: 'number',
+          description: 'Number of evenly spaced frames to capture when timestamps is omitted (default: 5, max: 8)'
+        },
+        duration: {
+          type: 'number',
+          description: 'Timeline seconds to sample when timestamps is omitted (default: track length capped to 2 seconds, max: 10)'
+        },
+        speed: {
+          type: 'number',
+          description: 'Preview speed used to derive generated timeline timestamps (default: 1)'
+        },
+        looped: {
+          type: 'boolean',
+          description: 'Wrap generated or provided timestamps by track length when true (default: false)'
+        },
+        priority: {
+          type: 'string',
+          enum: ['Core', 'Idle', 'Movement', 'Action', 'Action2', 'Action3', 'Action4'],
+          description: 'Optional AnimationPriority name while sampling'
+        },
+        maxWidth: {
+          type: 'number',
+          description: 'Maximum captured image width in pixels (default: 640, max: 1024)'
+        },
+        maxHeight: {
+          type: 'number',
+          description: 'Maximum captured image height in pixels (default: 480, max: 1024)'
+        },
+        cameraMode: {
+          type: 'string',
+          enum: ['fit_rig', 'current'],
+          description: 'Use fit_rig to temporarily frame the rig before capture, or current to keep the existing viewport camera (default: fit_rig)'
+        }
+      },
+      required: ['animationPath', 'rigPath']
+    }
+  },
+  {
+    name: 'evaluate_animation',
+    category: 'write',
+    description: 'Run deterministic animation checks and return captured PNG frame evidence for AI or human review against an expected result.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        animationPath: {
+          type: 'string',
+          description: 'Path to an Animation instance with a valid AnimationId'
+        },
+        rigPath: {
+          type: 'string',
+          description: 'Path to a rig Model, Humanoid, AnimationController, or Animator under Workspace'
+        },
+        expectedDescription: {
+          type: 'string',
+          description: 'Optional natural-language expectation. The tool marks semantic review as needed and returns frames for the AI client to inspect.'
+        },
+        sequencePath: {
+          type: 'string',
+          description: 'Optional KeyframeSequence path to include in evaluation metadata'
+        },
+        timestamps: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Specific animation timeline timestamps in seconds to capture. Overrides frameCount/duration.'
+        },
+        frameCount: {
+          type: 'number',
+          description: 'Number of evenly spaced frames to capture when timestamps is omitted (default: 5, max: 8)'
+        },
+        duration: {
+          type: 'number',
+          description: 'Timeline seconds to sample when timestamps is omitted (default: track length capped to 2 seconds, max: 10)'
+        },
+        speed: {
+          type: 'number',
+          description: 'Preview speed used to derive generated timeline timestamps (default: 1)'
+        },
+        looped: {
+          type: 'boolean',
+          description: 'Wrap generated or provided timestamps by track length when true (default: false)'
+        },
+        priority: {
+          type: 'string',
+          enum: ['Core', 'Idle', 'Movement', 'Action', 'Action2', 'Action3', 'Action4'],
+          description: 'Optional AnimationPriority name while sampling'
+        },
+        maxWidth: {
+          type: 'number',
+          description: 'Maximum captured image width in pixels (default: 640, max: 1024)'
+        },
+        maxHeight: {
+          type: 'number',
+          description: 'Maximum captured image height in pixels (default: 480, max: 1024)'
+        },
+        cameraMode: {
+          type: 'string',
+          enum: ['fit_rig', 'current'],
+          description: 'Use fit_rig to temporarily frame the rig before capture, or current to keep the existing viewport camera (default: fit_rig)'
+        }
+      },
+      required: ['animationPath', 'rigPath']
+    }
+  },
+  {
     name: 'stop_animation_preview',
     category: 'write',
     description: 'Stop one active MCP animation preview by previewId, or stop all active previews in the current plugin context.',

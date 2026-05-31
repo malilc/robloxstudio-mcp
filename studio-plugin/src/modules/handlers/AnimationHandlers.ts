@@ -1,6 +1,7 @@
 import { HttpService } from "@rbxts/services";
 import Utils from "../Utils";
 import Recording from "../Recording";
+import CaptureHandlers from "./CaptureHandlers";
 
 const { getInstancePath, getInstanceByPath } = Utils;
 const { beginRecording, finishRecording } = Recording;
@@ -26,6 +27,34 @@ type PreviewRecord = {
 	motorRootPath?: string;
 };
 
+type CameraSnapshot = {
+	camera: Camera;
+	cframe: CFrame;
+	focus: CFrame;
+	cameraType: Enum.CameraType;
+	fieldOfView: number;
+};
+
+type SampleResult = {
+	success?: boolean;
+	error?: string;
+	status?: string;
+	animationPath?: string;
+	rigPath?: string;
+	animatorPath?: string;
+	ownerPath?: string;
+	trackLength?: number;
+	frameCount?: number;
+	timestamps?: number[];
+	createdAnimator?: boolean;
+	motor6DCount?: number;
+	maxChangedMotorCount?: number;
+	maxChangedPartCount?: number;
+	frames?: Record<string, unknown>[];
+	warnings?: string[];
+	issues?: string[];
+};
+
 const activePreviews = new Map<string, PreviewRecord>();
 const activeEditPreviewByRoot = new Map<string, string>();
 
@@ -46,6 +75,20 @@ function normalizeAnimationId(animationId: unknown): string | undefined {
 function readPositiveNumber(value: unknown, fallback: number, max?: number): number {
 	if (typeIs(value, "number") && value > 0) {
 		return max !== undefined ? math.min(value, max) : value;
+	}
+	return fallback;
+}
+
+function readNonNegativeNumber(value: unknown, fallback: number, max?: number): number {
+	if (typeIs(value, "number") && value >= 0) {
+		return max !== undefined ? math.min(value, max) : value;
+	}
+	return fallback;
+}
+
+function readPositiveInteger(value: unknown, fallback: number, max: number): number {
+	if (typeIs(value, "number") && value > 0) {
+		return math.floor(math.min(value, max));
 	}
 	return fallback;
 }
@@ -240,6 +283,483 @@ function resolveAnimator(rigPath: string, createAnimator: boolean): ResolveResul
 
 function getAnimationPriority(priority: string): Enum.AnimationPriority | undefined {
 	return (Enum.AnimationPriority as unknown as Record<string, Enum.AnimationPriority>)[priority];
+}
+
+function waitForTrackLength(track: AnimationTrack, timeoutSeconds: number): number {
+	const startedAt = tick();
+	while (track.Length <= 0 && tick() - startedAt < timeoutSeconds) {
+		task.wait(0.05);
+	}
+	return track.Length;
+}
+
+function buildSampleTimestamps(requestData: Record<string, unknown>, trackLength: number): number[] {
+	const rawTimestamps = requestData.timestamps;
+	const timestamps: number[] = [];
+
+	if (typeIs(rawTimestamps, "table")) {
+		const values = rawTimestamps as unknown[];
+		for (let i = 0; i < values.size() && timestamps.size() < 8; i++) {
+			const value = values[i];
+			if (typeIs(value, "number") && value >= 0) {
+				timestamps.push(math.min(value, 10));
+			}
+		}
+		if (timestamps.size() > 0) {
+			return timestamps;
+		}
+	}
+
+	const frameCount = readPositiveInteger(requestData.frameCount, 5, 8);
+	const speed = readPositiveNumber(requestData.speed, 1, 10);
+	const fallbackDuration = trackLength > 0 ? math.min(trackLength, 2) : 2;
+	const duration = readPositiveNumber(requestData.duration, fallbackDuration, 10);
+	const looped = requestData.looped === true;
+	const timelineDuration = !looped && trackLength > 0
+		? math.min(duration * speed, trackLength)
+		: duration * speed;
+
+	if (frameCount === 1) {
+		return [0];
+	}
+
+	for (let i = 0; i < frameCount; i++) {
+		timestamps.push((timelineDuration * i) / (frameCount - 1));
+	}
+	return timestamps;
+}
+
+function getSampleTime(timestamp: number, trackLength: number, looped: boolean): number {
+	if (trackLength <= 0) {
+		return timestamp;
+	}
+	if (looped) {
+		return timestamp % trackLength;
+	}
+	return math.min(timestamp, trackLength);
+}
+
+function getMotorRootBounds(root: Instance): LuaTuple<[CFrame | undefined, Vector3 | undefined]> {
+	if (root.IsA("Model")) {
+		const [boxCFrame, boxSize] = root.GetBoundingBox();
+		return [boxCFrame, boxSize] as unknown as LuaTuple<[CFrame | undefined, Vector3 | undefined]>;
+	}
+	if (root.IsA("BasePart")) {
+		return [root.CFrame, root.Size] as unknown as LuaTuple<[CFrame | undefined, Vector3 | undefined]>;
+	}
+
+	const part = findFirstDescendantWhichIsA(root, "BasePart") as BasePart | undefined;
+	if (part) {
+		return [part.CFrame, part.Size] as unknown as LuaTuple<[CFrame | undefined, Vector3 | undefined]>;
+	}
+
+	return [undefined, undefined] as unknown as LuaTuple<[CFrame | undefined, Vector3 | undefined]>;
+}
+
+function frameCameraForCapture(root: Instance, requestData: Record<string, unknown>, warnings: string[]): CameraSnapshot | undefined {
+	if (requestData.cameraMode === "current") {
+		return undefined;
+	}
+
+	const camera = game.Workspace.CurrentCamera;
+	if (!camera) {
+		warnings.push("Workspace.CurrentCamera is not available; captured current viewport camera");
+		return undefined;
+	}
+
+	const [boxCFrame, boxSize] = getMotorRootBounds(root);
+	if (!boxCFrame || !boxSize) {
+		warnings.push("Could not compute rig bounds; captured current viewport camera");
+		return undefined;
+	}
+
+	const snapshot: CameraSnapshot = {
+		camera,
+		cframe: camera.CFrame,
+		focus: camera.Focus,
+		cameraType: camera.CameraType,
+		fieldOfView: camera.FieldOfView,
+	};
+
+	const center = boxCFrame.Position;
+	const maxAxis = math.max(1, math.max(boxSize.X, math.max(boxSize.Y, boxSize.Z)));
+	const distance = math.max(8, maxAxis * 2.75);
+	const heightOffset = math.max(2, maxAxis * 0.35);
+	const cameraPosition = new Vector3(center.X + distance, center.Y + heightOffset, center.Z + distance);
+
+	const [success, errorMessage] = pcall(() => {
+		camera.CameraType = Enum.CameraType.Scriptable;
+		camera.CFrame = CFrame.lookAt(cameraPosition, center);
+		camera.Focus = new CFrame(center);
+	});
+
+	if (!success) {
+		warnings.push(`Could not frame rig camera: ${tostring(errorMessage)}`);
+		return undefined;
+	}
+
+	task.wait(0.1);
+	return snapshot;
+}
+
+function restoreCamera(snapshot?: CameraSnapshot) {
+	if (!snapshot) return;
+	pcall(() => {
+		snapshot.camera.CameraType = snapshot.cameraType;
+		snapshot.camera.CFrame = snapshot.cframe;
+		snapshot.camera.Focus = snapshot.focus;
+		snapshot.camera.FieldOfView = snapshot.fieldOfView;
+	});
+}
+
+function restoreMotorTransforms(transforms: Map<Motor6D, CFrame>, animator?: Animator) {
+	transforms.forEach((transform, motor) => {
+		pcall(() => {
+			motor.Transform = transform;
+		});
+	});
+	if (animator) {
+		pcall(() => {
+			animator.StepAnimations(0);
+		});
+	}
+}
+
+function collectBasePartCFrames(root: Instance): Map<BasePart, CFrame> {
+	const cframes = new Map<BasePart, CFrame>();
+	if (root.IsA("BasePart")) {
+		cframes.set(root, root.CFrame);
+	}
+	for (const descendant of root.GetDescendants()) {
+		if (descendant.IsA("BasePart")) {
+			cframes.set(descendant, descendant.CFrame);
+		}
+	}
+	return cframes;
+}
+
+function restoreBasePartCFrames(cframes: Map<BasePart, CFrame>) {
+	cframes.forEach((cframe, part) => {
+		pcall(() => {
+			part.CFrame = cframe;
+		});
+	});
+}
+
+function countChangedMotorTransforms(transforms: Map<Motor6D, CFrame>): number {
+	let changed = 0;
+	transforms.forEach((transform, motor) => {
+		if (motor.Transform !== transform) {
+			changed++;
+		}
+	});
+	return changed;
+}
+
+function countChangedBasePartCFrames(cframes: Map<BasePart, CFrame>): number {
+	let changed = 0;
+	cframes.forEach((cframe, part) => {
+		if (part.CFrame !== cframe) {
+			changed++;
+		}
+	});
+	return changed;
+}
+
+function setTrackPriority(track: AnimationTrack, priority: unknown, warnings: string[]) {
+	if (priority === undefined) return;
+	if (!typeIs(priority, "string") || priority === "") {
+		warnings.push("priority must be an AnimationPriority name");
+		return;
+	}
+
+	const priorityEnum = getAnimationPriority(priority);
+	if (priorityEnum !== undefined) {
+		pcall(() => {
+			track.Priority = priorityEnum;
+		});
+	} else {
+		warnings.push(`Unknown AnimationPriority: ${priority}`);
+	}
+}
+
+function sampleAnimationFrames(requestData: Record<string, unknown>): SampleResult {
+	const animationPath = requestData.animationPath as string;
+	const rigPath = requestData.rigPath as string;
+	const looped = requestData.looped === true;
+	const weight = readPositiveNumber(requestData.weight, 1);
+	const maxWidth = readPositiveInteger(requestData.maxWidth, 640, 1024);
+	const maxHeight = readPositiveInteger(requestData.maxHeight, 480, 1024);
+
+	const [animation, animationError] = getAnimation(animationPath);
+	if (!animation) {
+		return { success: false, error: animationError, issues: animationError ? [animationError] : undefined };
+	}
+	if (animation.AnimationId === "") {
+		return { success: false, error: "AnimationId is required before capturing animation frames", issues: ["AnimationId is required before capturing animation frames"] };
+	}
+	if (!rigPath) {
+		return { success: false, error: "rigPath is required", issues: ["rigPath is required"] };
+	}
+
+	const resolved = resolveAnimator(rigPath, false);
+	if (resolved.issues.size() > 0) {
+		return {
+			success: false,
+			error: resolved.issues[0],
+			issues: resolved.issues,
+			warnings: resolved.warnings,
+		};
+	}
+
+	const targetWorkspaceReady = resolved.target !== undefined && isUnderWorkspace(resolved.target);
+	const ownerWorkspaceReady = resolved.owner !== undefined && isUnderWorkspace(resolved.owner);
+	const animatorWorkspaceReady = resolved.animator !== undefined && isUnderWorkspace(resolved.animator);
+
+	if (resolved.animator && !animatorWorkspaceReady) {
+		return { success: false, error: "Animator must be under Workspace before LoadAnimation can run" };
+	}
+	if (!resolved.animator && (!resolved.owner || (!targetWorkspaceReady && !ownerWorkspaceReady))) {
+		return { success: false, error: "Animator must be under Workspace before LoadAnimation can run" };
+	}
+
+	let createdPreviewAnimator: Animator | undefined;
+	if (!resolved.animator && resolved.owner) {
+		const [createSuccess, createdAnimator] = pcall(() => {
+			const animator = new Instance("Animator");
+			animator.Parent = resolved.owner;
+			return animator;
+		});
+
+		if (!createSuccess || !createdAnimator) {
+			return { success: false, error: `Failed to create Animator: ${createdAnimator}` };
+		}
+
+		resolved.animator = createdAnimator;
+		createdPreviewAnimator = createdAnimator;
+		resolved.createdAnimator = true;
+	}
+
+	if (!resolved.animator) {
+		return { success: false, error: "Animator not found" };
+	}
+
+	const animator = resolved.animator;
+	const motorRoot = resolved.motorRoot ?? resolved.target ?? animator;
+	const motorRootPath = getInstancePath(motorRoot);
+	stopExistingEditPreviewForRoot(motorRootPath, 0);
+
+	const originalTransforms = collectMotor6DTransforms(motorRoot);
+	const originalPartCFrames = collectBasePartCFrames(motorRoot);
+	const [loadSuccess, trackOrError] = pcall(() => animator.LoadAnimation(animation));
+	if (!loadSuccess || !trackOrError) {
+		if (createdPreviewAnimator) {
+			pcall(() => createdPreviewAnimator.Destroy());
+		}
+		return { success: false, error: `Failed to load animation: ${trackOrError}` };
+	}
+
+	const track = trackOrError;
+	const warnings = resolved.warnings;
+	track.Looped = looped;
+	setTrackPriority(track, requestData.priority, warnings);
+
+	const [playSuccess, playError] = pcall(() => {
+		track.Play(0, weight, 0);
+		track.AdjustSpeed(0);
+	});
+	if (!playSuccess) {
+		pcall(() => track.Destroy());
+		if (createdPreviewAnimator) {
+			pcall(() => createdPreviewAnimator.Destroy());
+		}
+		restoreMotorTransforms(originalTransforms, animator);
+		restoreBasePartCFrames(originalPartCFrames);
+		return { success: false, error: `Failed to play animation for frame capture: ${playError}` };
+	}
+
+	const trackLength = waitForTrackLength(track, 2);
+	if (trackLength <= 0) {
+		warnings.push("AnimationTrack length was not available before sampling; using requested timestamps as-is");
+	}
+
+	const timestamps = buildSampleTimestamps(requestData, trackLength);
+	const frames: Record<string, unknown>[] = [];
+	let maxChangedMotorCount = 0;
+	let maxChangedPartCount = 0;
+	const cameraSnapshot = frameCameraForCapture(motorRoot, requestData, warnings);
+
+	for (let i = 0; i < timestamps.size(); i++) {
+		const timestamp = readNonNegativeNumber(timestamps[i], 0, 10);
+		const sampleTime = getSampleTime(timestamp, trackLength, looped);
+		const [sampleSuccess, sampleError] = pcall(() => {
+			track.TimePosition = sampleTime;
+			animator.StepAnimations(0);
+		});
+
+		if (!sampleSuccess) {
+			warnings.push(`Failed to sample frame ${i}: ${tostring(sampleError)}`);
+			continue;
+		}
+
+		task.wait(0.05);
+		const changedMotorCount = countChangedMotorTransforms(originalTransforms);
+		const changedPartCount = countChangedBasePartCFrames(originalPartCFrames);
+		maxChangedMotorCount = math.max(maxChangedMotorCount, changedMotorCount);
+		maxChangedPartCount = math.max(maxChangedPartCount, changedPartCount);
+		const screenshot = CaptureHandlers.captureScreenshotData({
+			maxWidth,
+			maxHeight,
+		}) as Record<string, unknown>;
+
+		if (screenshot.error !== undefined) {
+			restoreCamera(cameraSnapshot);
+			pcall(() => track.Stop(0));
+			pcall(() => track.Destroy());
+			restoreMotorTransforms(originalTransforms, animator);
+			restoreBasePartCFrames(originalPartCFrames);
+			if (createdPreviewAnimator) {
+				pcall(() => createdPreviewAnimator.Destroy());
+			}
+			return {
+				success: false,
+				error: tostring(screenshot.error),
+				animationPath: getInstancePath(animation),
+				rigPath,
+				frames,
+				warnings,
+			};
+		}
+
+		screenshot.index = i;
+		screenshot.timestamp = timestamp;
+		screenshot.sampleTime = sampleTime;
+		screenshot.changedMotorCount = changedMotorCount;
+		screenshot.changedPartCount = changedPartCount;
+		frames.push(screenshot);
+	}
+
+	restoreCamera(cameraSnapshot);
+	pcall(() => track.Stop(0));
+	pcall(() => track.Destroy());
+	restoreMotorTransforms(originalTransforms, animator);
+	restoreBasePartCFrames(originalPartCFrames);
+	if (createdPreviewAnimator) {
+		pcall(() => createdPreviewAnimator.Destroy());
+	}
+
+	return {
+		success: true,
+		animationPath: getInstancePath(animation),
+		rigPath,
+		animatorPath: getInstancePath(animator),
+		ownerPath: resolved.owner ? getInstancePath(resolved.owner) : undefined,
+		trackLength,
+		frameCount: frames.size(),
+		timestamps,
+		createdAnimator: resolved.createdAnimator,
+		motor6DCount: resolved.motor6DCount,
+		maxChangedMotorCount,
+		maxChangedPartCount,
+		frames,
+		warnings,
+	};
+}
+
+function captureAnimationFrames(requestData: Record<string, unknown>) {
+	return sampleAnimationFrames(requestData);
+}
+
+function evaluateAnimation(requestData: Record<string, unknown>) {
+	const sample = sampleAnimationFrames(requestData);
+	const checks: Record<string, unknown>[] = [];
+
+	checks.push({
+		name: "animation_loaded",
+		status: sample.success ? "pass" : "fail",
+		details: sample.error ?? "Animation loaded for sampling",
+	});
+
+	checks.push({
+		name: "rig_resolved",
+		status: sample.animatorPath !== undefined ? "pass" : "fail",
+		details: {
+			rigPath: requestData.rigPath,
+			animatorPath: sample.animatorPath,
+			motor6DCount: sample.motor6DCount ?? 0,
+		},
+	});
+
+	checks.push({
+		name: "frames_captured",
+		status: sample.frameCount !== undefined && sample.frameCount > 0 ? "pass" : "fail",
+		details: {
+			frameCount: sample.frameCount ?? 0,
+		},
+	});
+
+	checks.push({
+		name: "motion_detected",
+		status: (
+			(sample.maxChangedMotorCount !== undefined && sample.maxChangedMotorCount > 0) ||
+			(sample.maxChangedPartCount !== undefined && sample.maxChangedPartCount > 0)
+		) ? "pass" : "warn",
+		details: {
+			maxChangedMotorCount: sample.maxChangedMotorCount ?? 0,
+			maxChangedPartCount: sample.maxChangedPartCount ?? 0,
+		},
+	});
+
+	const expectedDescription = requestData.expectedDescription as string | undefined;
+	let semanticStatus = "not_requested";
+	if (expectedDescription !== undefined && expectedDescription !== "") {
+		semanticStatus = "needs_ai_review";
+		checks.push({
+			name: "visual_expectation",
+			status: "warn",
+			details: "Inspect the returned PNG frames against expectedDescription.",
+			expectedDescription,
+		});
+	}
+
+	let technicalStatus = "pass";
+	for (const check of checks) {
+		if (check.name === "visual_expectation") {
+			continue;
+		}
+		if (check.status === "fail") {
+			technicalStatus = "fail";
+			break;
+		}
+		if (check.status === "warn" && technicalStatus !== "fail") {
+			technicalStatus = "warn";
+		}
+	}
+
+	return {
+		success: sample.success === true && technicalStatus !== "fail",
+		status: technicalStatus === "fail" ? "fail" : (semanticStatus === "needs_ai_review" || technicalStatus === "warn" ? "warn" : "pass"),
+		technicalStatus,
+		semanticStatus,
+		expectedDescription,
+		sequencePath: requestData.sequencePath,
+		checks,
+		animationPath: sample.animationPath,
+		rigPath: sample.rigPath ?? requestData.rigPath,
+		animatorPath: sample.animatorPath,
+		ownerPath: sample.ownerPath,
+		trackLength: sample.trackLength,
+		frameCount: sample.frameCount,
+		timestamps: sample.timestamps,
+		createdAnimator: sample.createdAnimator,
+		motor6DCount: sample.motor6DCount,
+		maxChangedMotorCount: sample.maxChangedMotorCount,
+		maxChangedPartCount: sample.maxChangedPartCount,
+		frames: sample.frames,
+		warnings: sample.warnings,
+		issues: sample.issues,
+		error: sample.error,
+	};
 }
 
 function createAnimation(requestData: Record<string, unknown>) {
@@ -680,5 +1200,7 @@ export = {
 	bindAnimation,
 	validateAnimationRig,
 	previewAnimation,
+	captureAnimationFrames,
+	evaluateAnimation,
 	stopAnimationPreview,
 };

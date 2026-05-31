@@ -19,6 +19,18 @@ type RawImageCaptureResponse = {
   cameraPreset?: string;
 };
 
+type RawAnimationFrame = RawImageCaptureResponse & {
+  index?: number;
+  timestamp?: number;
+  sampleTime?: number;
+};
+
+type RawAnimationFrameResponse = {
+  error?: string;
+  frames?: RawAnimationFrame[];
+  [key: string]: unknown;
+};
+
 function encodePngFromRgbaResponse(response: RawImageCaptureResponse): Buffer {
   if (!response.data || response.width === undefined || response.height === undefined) {
     throw new Error('Render response missing data, width, or height');
@@ -26,6 +38,30 @@ function encodePngFromRgbaResponse(response: RawImageCaptureResponse): Buffer {
 
   const rgbaBuffer = Buffer.from(response.data, 'base64');
   return rgbaToPng(rgbaBuffer, response.width, response.height);
+}
+
+function formatAnimationFrameResponse(response: RawAnimationFrameResponse) {
+  const { frames, ...metadata } = response;
+  const sanitizedFrames = frames?.map(({ data: _data, ...frameMetadata }) => frameMetadata);
+  const content: any[] = [{
+    type: 'text',
+    text: JSON.stringify({
+      ...metadata,
+      ...(sanitizedFrames ? { frames: sanitizedFrames } : {}),
+    }),
+  }];
+
+  for (const frame of frames ?? []) {
+    if (!frame.data) continue;
+    const pngBuffer = encodePngFromRgbaResponse(frame);
+    content.push({
+      type: 'image',
+      data: pngBuffer.toString('base64'),
+      mimeType: 'image/png',
+    });
+  }
+
+  return { content };
 }
 
 function normalizePlaytestPreviewTarget(target: string | undefined): string {
@@ -1609,6 +1645,64 @@ export class RobloxStudioTools {
       fadeTime,
     }, target ?? 'edit');
     return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+  }
+
+  async captureAnimationFrames(
+    animationPath: string,
+    rigPath: string,
+    options?: {
+      timestamps?: number[];
+      frameCount?: number;
+      duration?: number;
+      speed?: number;
+      looped?: boolean;
+      priority?: string;
+      maxWidth?: number;
+      maxHeight?: number;
+      cameraMode?: 'fit_rig' | 'current';
+    }
+  ) {
+    if (!animationPath || !rigPath) {
+      throw new Error('animationPath and rigPath are required for capture_animation_frames');
+    }
+
+    const response = await this.client.request('/api/capture-animation-frames', {
+      animationPath,
+      rigPath,
+      ...(options ?? {}),
+    }, 'edit') as RawAnimationFrameResponse;
+
+    return formatAnimationFrameResponse(response);
+  }
+
+  async evaluateAnimation(
+    animationPath: string,
+    rigPath: string,
+    options?: {
+      expectedDescription?: string;
+      sequencePath?: string;
+      timestamps?: number[];
+      frameCount?: number;
+      duration?: number;
+      speed?: number;
+      looped?: boolean;
+      priority?: string;
+      maxWidth?: number;
+      maxHeight?: number;
+      cameraMode?: 'fit_rig' | 'current';
+    }
+  ) {
+    if (!animationPath || !rigPath) {
+      throw new Error('animationPath and rigPath are required for evaluate_animation');
+    }
+
+    const response = await this.client.request('/api/evaluate-animation', {
+      animationPath,
+      rigPath,
+      ...(options ?? {}),
+    }, 'edit') as RawAnimationFrameResponse;
+
+    return formatAnimationFrameResponse(response);
   }
 
   async createKeyframeSequence(parentPath: string, name?: string, loop?: boolean, priority?: string) {

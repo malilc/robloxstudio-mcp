@@ -10,6 +10,11 @@ for (let i = 0; i < 64; i++) {
 	B64[i] = string.byte(BASE64_CHARS, i + 1)[0];
 }
 
+type CaptureOptions = {
+	maxWidth?: unknown;
+	maxHeight?: unknown;
+};
+
 function encodeBase64(buf: buffer): string {
 	const len = buffer.len(buf);
 	const fullTriples = math.floor(len / 3);
@@ -71,7 +76,53 @@ function readPixelsTiled(img: EditableImage, w: number, h: number): buffer {
 	return fullBuf;
 }
 
-function captureScreenshotData(): unknown {
+function readPositiveInteger(value: unknown, fallback: number, max: number): number {
+	if (typeIs(value, "number") && value > 0) {
+		return math.floor(math.min(value, max));
+	}
+	return fallback;
+}
+
+function getScaledSize(w: number, h: number, options?: CaptureOptions): LuaTuple<[number, number]> {
+	if (options === undefined) {
+		return [w, h] as unknown as LuaTuple<[number, number]>;
+	}
+
+	const maxWidth = readPositiveInteger(options.maxWidth, w, 1024);
+	const maxHeight = readPositiveInteger(options.maxHeight, h, 1024);
+	const scale = math.min(1, maxWidth / w, maxHeight / h);
+	const outW = math.max(1, math.floor(w * scale));
+	const outH = math.max(1, math.floor(h * scale));
+
+	return [outW, outH] as unknown as LuaTuple<[number, number]>;
+}
+
+function resizeRgbaNearest(src: buffer, srcW: number, srcH: number, dstW: number, dstH: number): buffer {
+	if (srcW === dstW && srcH === dstH) {
+		return src;
+	}
+
+	const BYTES_PER_PIXEL = 4;
+	const dst = buffer.create(dstW * dstH * BYTES_PER_PIXEL);
+
+	for (let y = 0; y < dstH; y++) {
+		const srcY = math.min(srcH - 1, math.floor((y * srcH) / dstH));
+		for (let x = 0; x < dstW; x++) {
+			const srcX = math.min(srcW - 1, math.floor((x * srcW) / dstW));
+			const srcIndex = (srcY * srcW + srcX) * BYTES_PER_PIXEL;
+			const dstIndex = (y * dstW + x) * BYTES_PER_PIXEL;
+
+			buffer.writeu8(dst, dstIndex, buffer.readu8(src, srcIndex));
+			buffer.writeu8(dst, dstIndex + 1, buffer.readu8(src, srcIndex + 1));
+			buffer.writeu8(dst, dstIndex + 2, buffer.readu8(src, srcIndex + 2));
+			buffer.writeu8(dst, dstIndex + 3, buffer.readu8(src, srcIndex + 3));
+		}
+	}
+
+	return dst;
+}
+
+function captureScreenshotData(options?: CaptureOptions): unknown {
 	let contentId: string | undefined;
 
 	CaptureService.CaptureScreenshot((id: string) => {
@@ -113,13 +164,23 @@ function captureScreenshotData(): unknown {
 		return { error: `Failed to read pixel data: ${tostring(pixelBuffer)}` };
 	}
 
-	const base64Data = encodeBase64(pixelBuffer as buffer);
+	const [outW, outH] = getScaledSize(w, h, options);
+	const outputBuffer = resizeRgbaNearest(pixelBuffer as buffer, w, h, outW, outH);
+	const base64Data = encodeBase64(outputBuffer);
 
-	return { success: true, width: w, height: h, data: base64Data };
+	return {
+		success: true,
+		width: outW,
+		height: outH,
+		originalWidth: w,
+		originalHeight: h,
+		downscaled: outW !== w || outH !== h,
+		data: base64Data,
+	};
 }
 
-function captureScreenshot(): unknown {
-	return captureScreenshotData();
+function captureScreenshot(requestData?: Record<string, unknown>): unknown {
+	return captureScreenshotData(requestData);
 }
 
 export = {

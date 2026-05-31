@@ -103,6 +103,8 @@ const routeMap: Record<string, Handler> = {
 	"/api/validate-animation-rig": AnimationHandlers.validateAnimationRig,
 	"/api/analyze-animation-rig": RigAnalysisHandlers.analyzeAnimationRig,
 	"/api/preview-animation": AnimationHandlers.previewAnimation,
+	"/api/capture-animation-frames": AnimationHandlers.captureAnimationFrames,
+	"/api/evaluate-animation": AnimationHandlers.evaluateAnimation,
 	"/api/stop-animation-preview": AnimationHandlers.stopAnimationPreview,
 	"/api/create-keyframe-sequence": AnimationAuthoringHandlers.createKeyframeSequence,
 	"/api/get-keyframe-sequence": AnimationAuthoringHandlers.getKeyframeSequence,

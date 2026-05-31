@@ -79,6 +79,8 @@ The write-capable MCP server includes animation workflow helpers:
 - `bind_animation` resolves or creates the `Animator` needed for playback.
 - `validate_animation_rig` checks whether a rig and animation are ready to preview.
 - `preview_animation` plays a short edit-mode preview by default, or a playtest preview with `mode: "playtest"` and an explicit `target` (`server` or `client-<number>`).
+- `capture_animation_frames` samples an edit-mode animation and returns PNG frame evidence.
+- `evaluate_animation` runs deterministic rig/frame checks and returns frames for AI or human visual review.
 - `stop_animation_preview` stops active MCP-started previews. Pass `target` when stopping a playtest preview.
 
 Example request sequence:
@@ -88,6 +90,8 @@ create_animation(parentPath: "game.ReplicatedStorage", name: "Wave", animationId
 bind_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy")
 validate_animation_rig(rigPath: "game.Workspace.Dummy", animationPath: "game.ReplicatedStorage.Wave")
 preview_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy", mode: "edit", duration: 2)
+capture_animation_frames(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy", frameCount: 5)
+evaluate_animation(animationPath: "game.ReplicatedStorage.Wave", rigPath: "game.Workspace.Dummy", expectedDescription: "friendly wave")
 ```
 
 ### Animation authoring workflow
@@ -167,6 +171,6 @@ gemini mcp add robloxstudio-inspector npx --trust -- -y robloxstudio-mcp-inspect
 
 ---
 
-<!-- VERSION_LINE -->**v2.7.1** - 86 tools, inspector edition, monorepo architecture
+<!-- VERSION_LINE -->**v2.7.1** - 88 tools, inspector edition, monorepo architecture
 
 [Report Issues](https://github.com/boshyxd/robloxstudio-mcp/issues) | [DevForum](https://devforum.roblox.com/t/v180-roblox-studio-mcp-speed-up-your-workflow-by-letting-ai-read-paths-and-properties/3707071) | MIT Licensed

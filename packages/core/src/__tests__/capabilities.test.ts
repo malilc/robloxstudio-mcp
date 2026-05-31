@@ -96,7 +96,14 @@ describe('plugin capability contract', () => {
   });
 
   test('animation workflow write endpoints require workflow and core write capabilities', () => {
-    for (const endpoint of ['/api/create-animation', '/api/bind-animation', '/api/preview-animation', '/api/stop-animation-preview']) {
+    for (const endpoint of [
+      '/api/create-animation',
+      '/api/bind-animation',
+      '/api/preview-animation',
+      '/api/capture-animation-frames',
+      '/api/evaluate-animation',
+      '/api/stop-animation-preview',
+    ]) {
       expect(requiredCapabilitiesForEndpoint(endpoint)).toEqual(expect.arrayContaining([
         CAPABILITIES.ANIMATION_WORKFLOW,
         CAPABILITIES.CORE_WRITE,

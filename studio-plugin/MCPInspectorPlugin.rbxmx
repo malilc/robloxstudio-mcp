@@ -154,6 +154,8 @@ local routeMap = {
 	["/api/validate-animation-rig"] = AnimationHandlers.validateAnimationRig,
 	["/api/analyze-animation-rig"] = RigAnalysisHandlers.analyzeAnimationRig,
 	["/api/preview-animation"] = AnimationHandlers.previewAnimation,
+	["/api/capture-animation-frames"] = AnimationHandlers.captureAnimationFrames,
+	["/api/evaluate-animation"] = AnimationHandlers.evaluateAnimation,
 	["/api/stop-animation-preview"] = AnimationHandlers.stopAnimationPreview,
 	["/api/create-keyframe-sequence"] = AnimationAuthoringHandlers.createKeyframeSequence,
 	["/api/get-keyframe-sequence"] = AnimationAuthoringHandlers.getKeyframeSequence,
@@ -1715,6 +1717,7 @@ local TS = require(script.Parent.Parent.Parent.include.RuntimeLib)
 local HttpService = TS.import(script, script.Parent.Parent.Parent, "node_modules", "@rbxts", "services").HttpService
 local Utils = TS.import(script, script.Parent.Parent, "Utils")
 local Recording = TS.import(script, script.Parent.Parent, "Recording")
+local CaptureHandlers = TS.import(script, script.Parent, "CaptureHandlers")
 local _binding = Utils
 local getInstancePath = _binding.getInstancePath
 local getInstanceByPath = _binding.getInstanceByPath
@@ -1745,6 +1748,28 @@ local function readPositiveNumber(value, fallback, max)
 	end
 	if _condition then
 		return if max ~= nil then math.min(value, max) else value
+	end
+	return fallback
+end
+local function readNonNegativeNumber(value, fallback, max)
+	local _value = value
+	local _condition = type(_value) == "number"
+	if _condition then
+		_condition = value >= 0
+	end
+	if _condition then
+		return if max ~= nil then math.min(value, max) else value
+	end
+	return fallback
+end
+local function readPositiveInteger(value, fallback, max)
+	local _value = value
+	local _condition = type(_value) == "number"
+	if _condition then
+		_condition = value > 0
+	end
+	if _condition then
+		return math.floor(math.min(value, max))
 	end
 	return fallback
 end
@@ -1936,6 +1961,574 @@ local function resolveAnimator(rigPath, createAnimator)
 end
 local function getAnimationPriority(priority)
 	return (Enum.AnimationPriority)[priority]
+end
+local function waitForTrackLength(track, timeoutSeconds)
+	local startedAt = tick()
+	while track.Length <= 0 and tick() - startedAt < timeoutSeconds do
+		task.wait(0.05)
+	end
+	return track.Length
+end
+local function buildSampleTimestamps(requestData, trackLength)
+	local rawTimestamps = requestData.timestamps
+	local timestamps = {}
+	if type(rawTimestamps) == "table" then
+		local values = rawTimestamps
+		do
+			local i = 0
+			local _shouldIncrement = false
+			while true do
+				if _shouldIncrement then
+					i += 1
+				else
+					_shouldIncrement = true
+				end
+				if not (i < #values and #timestamps < 8) then
+					break
+				end
+				local value = values[i + 1]
+				if type(value) == "number" and value >= 0 then
+					local _arg0 = math.min(value, 10)
+					table.insert(timestamps, _arg0)
+				end
+			end
+		end
+		if #timestamps > 0 then
+			return timestamps
+		end
+	end
+	local frameCount = readPositiveInteger(requestData.frameCount, 5, 8)
+	local speed = readPositiveNumber(requestData.speed, 1, 10)
+	local fallbackDuration = if trackLength > 0 then math.min(trackLength, 2) else 2
+	local duration = readPositiveNumber(requestData.duration, fallbackDuration, 10)
+	local looped = requestData.looped == true
+	local timelineDuration = if not looped and trackLength > 0 then math.min(duration * speed, trackLength) else duration * speed
+	if frameCount == 1 then
+		return { 0 }
+	end
+	do
+		local i = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				i += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (i < frameCount) then
+				break
+			end
+			local _arg0 = (timelineDuration * i) / (frameCount - 1)
+			table.insert(timestamps, _arg0)
+		end
+	end
+	return timestamps
+end
+local function getSampleTime(timestamp, trackLength, looped)
+	if trackLength <= 0 then
+		return timestamp
+	end
+	if looped then
+		return timestamp % trackLength
+	end
+	return math.min(timestamp, trackLength)
+end
+local function getMotorRootBounds(root)
+	if root:IsA("Model") then
+		local boxCFrame, boxSize = root:GetBoundingBox()
+		return boxCFrame, boxSize
+	end
+	if root:IsA("BasePart") then
+		return root.CFrame, root.Size
+	end
+	local part = findFirstDescendantWhichIsA(root, "BasePart")
+	if part then
+		return part.CFrame, part.Size
+	end
+	return nil, nil
+end
+local function frameCameraForCapture(root, requestData, warnings)
+	if requestData.cameraMode == "current" then
+		return nil
+	end
+	local camera = game.Workspace.CurrentCamera
+	if not camera then
+		table.insert(warnings, "Workspace.CurrentCamera is not available; captured current viewport camera")
+		return nil
+	end
+	local boxCFrame, boxSize = getMotorRootBounds(root)
+	if not boxCFrame or not boxSize then
+		table.insert(warnings, "Could not compute rig bounds; captured current viewport camera")
+		return nil
+	end
+	local snapshot = {
+		camera = camera,
+		cframe = camera.CFrame,
+		focus = camera.Focus,
+		cameraType = camera.CameraType,
+		fieldOfView = camera.FieldOfView,
+	}
+	local center = boxCFrame.Position
+	local maxAxis = math.max(1, math.max(boxSize.X, math.max(boxSize.Y, boxSize.Z)))
+	local distance = math.max(8, maxAxis * 2.75)
+	local heightOffset = math.max(2, maxAxis * 0.35)
+	local cameraPosition = Vector3.new(center.X + distance, center.Y + heightOffset, center.Z + distance)
+	local success, errorMessage = pcall(function()
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = CFrame.lookAt(cameraPosition, center)
+		camera.Focus = CFrame.new(center)
+	end)
+	if not success then
+		local _warnings = warnings
+		local _arg0 = `Could not frame rig camera: {tostring(errorMessage)}`
+		table.insert(_warnings, _arg0)
+		return nil
+	end
+	task.wait(0.1)
+	return snapshot
+end
+local function restoreCamera(snapshot)
+	if not snapshot then
+		return nil
+	end
+	pcall(function()
+		snapshot.camera.CameraType = snapshot.cameraType
+		snapshot.camera.CFrame = snapshot.cframe
+		snapshot.camera.Focus = snapshot.focus
+		snapshot.camera.FieldOfView = snapshot.fieldOfView
+	end)
+end
+local function restoreMotorTransforms(transforms, animator)
+	-- ▼ ReadonlyMap.forEach ▼
+	local _callback = function(transform, motor)
+		pcall(function()
+			motor.Transform = transform
+		end)
+	end
+	for _k, _v in transforms do
+		_callback(_v, _k, transforms)
+	end
+	-- ▲ ReadonlyMap.forEach ▲
+	if animator then
+		pcall(function()
+			animator:StepAnimations(0)
+		end)
+	end
+end
+local function collectBasePartCFrames(root)
+	local cframes = {}
+	if root:IsA("BasePart") then
+		local _root = root
+		local _cFrame = root.CFrame
+		cframes[_root] = _cFrame
+	end
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			local _cFrame = descendant.CFrame
+			cframes[descendant] = _cFrame
+		end
+	end
+	return cframes
+end
+local function restoreBasePartCFrames(cframes)
+	-- ▼ ReadonlyMap.forEach ▼
+	local _callback = function(cframe, part)
+		pcall(function()
+			part.CFrame = cframe
+		end)
+	end
+	for _k, _v in cframes do
+		_callback(_v, _k, cframes)
+	end
+	-- ▲ ReadonlyMap.forEach ▲
+end
+local function countChangedMotorTransforms(transforms)
+	local changed = 0
+	-- ▼ ReadonlyMap.forEach ▼
+	local _callback = function(transform, motor)
+		if motor.Transform ~= transform then
+			changed += 1
+		end
+	end
+	for _k, _v in transforms do
+		_callback(_v, _k, transforms)
+	end
+	-- ▲ ReadonlyMap.forEach ▲
+	return changed
+end
+local function countChangedBasePartCFrames(cframes)
+	local changed = 0
+	-- ▼ ReadonlyMap.forEach ▼
+	local _callback = function(cframe, part)
+		if part.CFrame ~= cframe then
+			changed += 1
+		end
+	end
+	for _k, _v in cframes do
+		_callback(_v, _k, cframes)
+	end
+	-- ▲ ReadonlyMap.forEach ▲
+	return changed
+end
+local function setTrackPriority(track, priority, warnings)
+	if priority == nil then
+		return nil
+	end
+	local _priority = priority
+	local _condition = not (type(_priority) == "string")
+	if not _condition then
+		_condition = priority == ""
+	end
+	if _condition then
+		table.insert(warnings, "priority must be an AnimationPriority name")
+		return nil
+	end
+	local priorityEnum = getAnimationPriority(priority)
+	if priorityEnum ~= nil then
+		pcall(function()
+			track.Priority = priorityEnum
+		end)
+	else
+		local _warnings = warnings
+		local _arg0 = `Unknown AnimationPriority: {priority}`
+		table.insert(_warnings, _arg0)
+	end
+end
+local function sampleAnimationFrames(requestData)
+	local animationPath = requestData.animationPath
+	local rigPath = requestData.rigPath
+	local looped = requestData.looped == true
+	local weight = readPositiveNumber(requestData.weight, 1)
+	local maxWidth = readPositiveInteger(requestData.maxWidth, 640, 1024)
+	local maxHeight = readPositiveInteger(requestData.maxHeight, 480, 1024)
+	local animation, animationError = getAnimation(animationPath)
+	if not animation then
+		return {
+			success = false,
+			error = animationError,
+			issues = if animationError ~= "" and animationError then { animationError } else nil,
+		}
+	end
+	if animation.AnimationId == "" then
+		return {
+			success = false,
+			error = "AnimationId is required before capturing animation frames",
+			issues = { "AnimationId is required before capturing animation frames" },
+		}
+	end
+	if not (rigPath ~= "" and rigPath) then
+		return {
+			success = false,
+			error = "rigPath is required",
+			issues = { "rigPath is required" },
+		}
+	end
+	local resolved = resolveAnimator(rigPath, false)
+	if #resolved.issues > 0 then
+		return {
+			success = false,
+			error = resolved.issues[1],
+			issues = resolved.issues,
+			warnings = resolved.warnings,
+		}
+	end
+	local targetWorkspaceReady = resolved.target ~= nil and isUnderWorkspace(resolved.target)
+	local ownerWorkspaceReady = resolved.owner ~= nil and isUnderWorkspace(resolved.owner)
+	local animatorWorkspaceReady = resolved.animator ~= nil and isUnderWorkspace(resolved.animator)
+	if resolved.animator and not animatorWorkspaceReady then
+		return {
+			success = false,
+			error = "Animator must be under Workspace before LoadAnimation can run",
+		}
+	end
+	if not resolved.animator and (not resolved.owner or (not targetWorkspaceReady and not ownerWorkspaceReady)) then
+		return {
+			success = false,
+			error = "Animator must be under Workspace before LoadAnimation can run",
+		}
+	end
+	local createdPreviewAnimator
+	if not resolved.animator and resolved.owner then
+		local createSuccess, createdAnimator = pcall(function()
+			local animator = Instance.new("Animator")
+			animator.Parent = resolved.owner
+			return animator
+		end)
+		if not createSuccess or not createdAnimator then
+			return {
+				success = false,
+				error = `Failed to create Animator: {createdAnimator}`,
+			}
+		end
+		resolved.animator = createdAnimator
+		createdPreviewAnimator = createdAnimator
+		resolved.createdAnimator = true
+	end
+	if not resolved.animator then
+		return {
+			success = false,
+			error = "Animator not found",
+		}
+	end
+	local animator = resolved.animator
+	local motorRoot = resolved.motorRoot or resolved.target or animator
+	local motorRootPath = getInstancePath(motorRoot)
+	stopExistingEditPreviewForRoot(motorRootPath, 0)
+	local originalTransforms = collectMotor6DTransforms(motorRoot)
+	local originalPartCFrames = collectBasePartCFrames(motorRoot)
+	local loadSuccess, trackOrError = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	if not loadSuccess or not trackOrError then
+		if createdPreviewAnimator then
+			pcall(function()
+				return createdPreviewAnimator:Destroy()
+			end)
+		end
+		return {
+			success = false,
+			error = `Failed to load animation: {trackOrError}`,
+		}
+	end
+	local track = trackOrError
+	local warnings = resolved.warnings
+	track.Looped = looped
+	setTrackPriority(track, requestData.priority, warnings)
+	local playSuccess, playError = pcall(function()
+		track:Play(0, weight, 0)
+		track:AdjustSpeed(0)
+	end)
+	if not playSuccess then
+		pcall(function()
+			return track:Destroy()
+		end)
+		if createdPreviewAnimator then
+			pcall(function()
+				return createdPreviewAnimator:Destroy()
+			end)
+		end
+		restoreMotorTransforms(originalTransforms, animator)
+		restoreBasePartCFrames(originalPartCFrames)
+		return {
+			success = false,
+			error = `Failed to play animation for frame capture: {playError}`,
+		}
+	end
+	local trackLength = waitForTrackLength(track, 2)
+	if trackLength <= 0 then
+		table.insert(warnings, "AnimationTrack length was not available before sampling; using requested timestamps as-is")
+	end
+	local timestamps = buildSampleTimestamps(requestData, trackLength)
+	local frames = {}
+	local maxChangedMotorCount = 0
+	local maxChangedPartCount = 0
+	local cameraSnapshot = frameCameraForCapture(motorRoot, requestData, warnings)
+	for i = 0, #timestamps - 1 do
+		local timestamp = readNonNegativeNumber(timestamps[i + 1], 0, 10)
+		local sampleTime = getSampleTime(timestamp, trackLength, looped)
+		local sampleSuccess, sampleError = pcall(function()
+			track.TimePosition = sampleTime
+			animator:StepAnimations(0)
+		end)
+		if not sampleSuccess then
+			local _arg0 = `Failed to sample frame {i}: {tostring(sampleError)}`
+			table.insert(warnings, _arg0)
+			continue
+		end
+		task.wait(0.05)
+		local changedMotorCount = countChangedMotorTransforms(originalTransforms)
+		local changedPartCount = countChangedBasePartCFrames(originalPartCFrames)
+		maxChangedMotorCount = math.max(maxChangedMotorCount, changedMotorCount)
+		maxChangedPartCount = math.max(maxChangedPartCount, changedPartCount)
+		local screenshot = CaptureHandlers.captureScreenshotData({
+			maxWidth = maxWidth,
+			maxHeight = maxHeight,
+		})
+		if screenshot.error ~= nil then
+			restoreCamera(cameraSnapshot)
+			pcall(function()
+				return track:Stop(0)
+			end)
+			pcall(function()
+				return track:Destroy()
+			end)
+			restoreMotorTransforms(originalTransforms, animator)
+			restoreBasePartCFrames(originalPartCFrames)
+			if createdPreviewAnimator then
+				pcall(function()
+					return createdPreviewAnimator:Destroy()
+				end)
+			end
+			return {
+				success = false,
+				error = tostring(screenshot.error),
+				animationPath = getInstancePath(animation),
+				rigPath = rigPath,
+				frames = frames,
+				warnings = warnings,
+			}
+		end
+		screenshot.index = i
+		screenshot.timestamp = timestamp
+		screenshot.sampleTime = sampleTime
+		screenshot.changedMotorCount = changedMotorCount
+		screenshot.changedPartCount = changedPartCount
+		table.insert(frames, screenshot)
+	end
+	restoreCamera(cameraSnapshot)
+	pcall(function()
+		return track:Stop(0)
+	end)
+	pcall(function()
+		return track:Destroy()
+	end)
+	restoreMotorTransforms(originalTransforms, animator)
+	restoreBasePartCFrames(originalPartCFrames)
+	if createdPreviewAnimator then
+		pcall(function()
+			return createdPreviewAnimator:Destroy()
+		end)
+	end
+	return {
+		success = true,
+		animationPath = getInstancePath(animation),
+		rigPath = rigPath,
+		animatorPath = getInstancePath(animator),
+		ownerPath = if resolved.owner then getInstancePath(resolved.owner) else nil,
+		trackLength = trackLength,
+		frameCount = #frames,
+		timestamps = timestamps,
+		createdAnimator = resolved.createdAnimator,
+		motor6DCount = resolved.motor6DCount,
+		maxChangedMotorCount = maxChangedMotorCount,
+		maxChangedPartCount = maxChangedPartCount,
+		frames = frames,
+		warnings = warnings,
+	}
+end
+local function captureAnimationFrames(requestData)
+	return sampleAnimationFrames(requestData)
+end
+local function evaluateAnimation(requestData)
+	local sample = sampleAnimationFrames(requestData)
+	local checks = {}
+	local _object = {
+		name = "animation_loaded",
+		status = if sample.success then "pass" else "fail",
+	}
+	local _left = "details"
+	local _condition = sample.error
+	if _condition == nil then
+		_condition = "Animation loaded for sampling"
+	end
+	_object[_left] = _condition
+	table.insert(checks, _object)
+	local _object_1 = {
+		name = "rig_resolved",
+		status = if sample.animatorPath ~= nil then "pass" else "fail",
+	}
+	local _left_1 = "details"
+	local _object_2 = {
+		rigPath = requestData.rigPath,
+		animatorPath = sample.animatorPath,
+	}
+	local _left_2 = "motor6DCount"
+	local _condition_1 = sample.motor6DCount
+	if _condition_1 == nil then
+		_condition_1 = 0
+	end
+	_object_2[_left_2] = _condition_1
+	_object_1[_left_1] = _object_2
+	table.insert(checks, _object_1)
+	local _object_3 = {
+		name = "frames_captured",
+		status = if sample.frameCount ~= nil and sample.frameCount > 0 then "pass" else "fail",
+	}
+	local _left_3 = "details"
+	local _object_4 = {}
+	local _left_4 = "frameCount"
+	local _condition_2 = sample.frameCount
+	if _condition_2 == nil then
+		_condition_2 = 0
+	end
+	_object_4[_left_4] = _condition_2
+	_object_3[_left_3] = _object_4
+	table.insert(checks, _object_3)
+	local _object_5 = {
+		name = "motion_detected",
+		status = if ((sample.maxChangedMotorCount ~= nil and sample.maxChangedMotorCount > 0) or (sample.maxChangedPartCount ~= nil and sample.maxChangedPartCount > 0)) then "pass" else "warn",
+	}
+	local _left_5 = "details"
+	local _object_6 = {}
+	local _left_6 = "maxChangedMotorCount"
+	local _condition_3 = sample.maxChangedMotorCount
+	if _condition_3 == nil then
+		_condition_3 = 0
+	end
+	_object_6[_left_6] = _condition_3
+	local _left_7 = "maxChangedPartCount"
+	local _condition_4 = sample.maxChangedPartCount
+	if _condition_4 == nil then
+		_condition_4 = 0
+	end
+	_object_6[_left_7] = _condition_4
+	_object_5[_left_5] = _object_6
+	table.insert(checks, _object_5)
+	local expectedDescription = requestData.expectedDescription
+	local semanticStatus = "not_requested"
+	if expectedDescription ~= nil and expectedDescription ~= "" then
+		semanticStatus = "needs_ai_review"
+		local _arg0 = {
+			name = "visual_expectation",
+			status = "warn",
+			details = "Inspect the returned PNG frames against expectedDescription.",
+			expectedDescription = expectedDescription,
+		}
+		table.insert(checks, _arg0)
+	end
+	local technicalStatus = "pass"
+	for _, check in checks do
+		if check.name == "visual_expectation" then
+			continue
+		end
+		if check.status == "fail" then
+			technicalStatus = "fail"
+			break
+		end
+		if check.status == "warn" and technicalStatus ~= "fail" then
+			technicalStatus = "warn"
+		end
+	end
+	local _object_7 = {
+		success = sample.success == true and technicalStatus ~= "fail",
+		status = if technicalStatus == "fail" then "fail" else (if semanticStatus == "needs_ai_review" or technicalStatus == "warn" then "warn" else "pass"),
+		technicalStatus = technicalStatus,
+		semanticStatus = semanticStatus,
+		expectedDescription = expectedDescription,
+		sequencePath = requestData.sequencePath,
+		checks = checks,
+		animationPath = sample.animationPath,
+	}
+	local _left_8 = "rigPath"
+	local _condition_5 = sample.rigPath
+	if _condition_5 == nil then
+		_condition_5 = requestData.rigPath
+	end
+	_object_7[_left_8] = _condition_5
+	_object_7.animatorPath = sample.animatorPath
+	_object_7.ownerPath = sample.ownerPath
+	_object_7.trackLength = sample.trackLength
+	_object_7.frameCount = sample.frameCount
+	_object_7.timestamps = sample.timestamps
+	_object_7.createdAnimator = sample.createdAnimator
+	_object_7.motor6DCount = sample.motor6DCount
+	_object_7.maxChangedMotorCount = sample.maxChangedMotorCount
+	_object_7.maxChangedPartCount = sample.maxChangedPartCount
+	_object_7.frames = sample.frames
+	_object_7.warnings = sample.warnings
+	_object_7.issues = sample.issues
+	_object_7.error = sample.error
+	return _object_7
 end
 local function createAnimation(requestData)
 	local parentPath = requestData.parentPath
@@ -2401,6 +2994,8 @@ return {
 	bindAnimation = bindAnimation,
 	validateAnimationRig = validateAnimationRig,
 	previewAnimation = previewAnimation,
+	captureAnimationFrames = captureAnimationFrames,
+	evaluateAnimation = evaluateAnimation,
 	stopAnimationPreview = stopAnimationPreview,
 }
 ]]></string>
@@ -3370,7 +3965,73 @@ local function readPixelsTiled(img, w, h)
 	end
 	return fullBuf
 end
-local function captureScreenshotData()
+local function readPositiveInteger(value, fallback, max)
+	local _value = value
+	local _condition = type(_value) == "number"
+	if _condition then
+		_condition = value > 0
+	end
+	if _condition then
+		return math.floor(math.min(value, max))
+	end
+	return fallback
+end
+local function getScaledSize(w, h, options)
+	if options == nil then
+		return w, h
+	end
+	local maxWidth = readPositiveInteger(options.maxWidth, w, 1024)
+	local maxHeight = readPositiveInteger(options.maxHeight, h, 1024)
+	local scale = math.min(1, maxWidth / w, maxHeight / h)
+	local outW = math.max(1, math.floor(w * scale))
+	local outH = math.max(1, math.floor(h * scale))
+	return outW, outH
+end
+local function resizeRgbaNearest(src, srcW, srcH, dstW, dstH)
+	if srcW == dstW and srcH == dstH then
+		return src
+	end
+	local BYTES_PER_PIXEL = 4
+	local dst = buffer.create(dstW * dstH * BYTES_PER_PIXEL)
+	do
+		local y = 0
+		local _shouldIncrement = false
+		while true do
+			if _shouldIncrement then
+				y += 1
+			else
+				_shouldIncrement = true
+			end
+			if not (y < dstH) then
+				break
+			end
+			local srcY = math.min(srcH - 1, math.floor((y * srcH) / dstH))
+			do
+				local x = 0
+				local _shouldIncrement_1 = false
+				while true do
+					if _shouldIncrement_1 then
+						x += 1
+					else
+						_shouldIncrement_1 = true
+					end
+					if not (x < dstW) then
+						break
+					end
+					local srcX = math.min(srcW - 1, math.floor((x * srcW) / dstW))
+					local srcIndex = (srcY * srcW + srcX) * BYTES_PER_PIXEL
+					local dstIndex = (y * dstW + x) * BYTES_PER_PIXEL
+					buffer.writeu8(dst, dstIndex, buffer.readu8(src, srcIndex))
+					buffer.writeu8(dst, dstIndex + 1, buffer.readu8(src, srcIndex + 1))
+					buffer.writeu8(dst, dstIndex + 2, buffer.readu8(src, srcIndex + 2))
+					buffer.writeu8(dst, dstIndex + 3, buffer.readu8(src, srcIndex + 3))
+				end
+			end
+		end
+	end
+	return dst
+end
+local function captureScreenshotData(options)
 	local contentId
 	CaptureService:CaptureScreenshot(function(id)
 		contentId = id
@@ -3405,16 +4066,21 @@ local function captureScreenshotData()
 			error = `Failed to read pixel data: {tostring(pixelBuffer)}`,
 		}
 	end
-	local base64Data = encodeBase64(pixelBuffer)
+	local outW, outH = getScaledSize(w, h, options)
+	local outputBuffer = resizeRgbaNearest(pixelBuffer, w, h, outW, outH)
+	local base64Data = encodeBase64(outputBuffer)
 	return {
 		success = true,
-		width = w,
-		height = h,
+		width = outW,
+		height = outH,
+		originalWidth = w,
+		originalHeight = h,
+		downscaled = outW ~= w or outH ~= h,
 		data = base64Data,
 	}
 end
-local function captureScreenshot()
-	return captureScreenshotData()
+local function captureScreenshot(requestData)
+	return captureScreenshotData(requestData)
 end
 return {
 	captureScreenshotData = captureScreenshotData,
