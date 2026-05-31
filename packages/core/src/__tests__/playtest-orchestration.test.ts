@@ -127,4 +127,64 @@ describe('playtest orchestration tools', () => {
     });
     expect(result.wait.targets.map((target: any) => target.role)).toEqual(['server']);
   });
+
+  test('stopPlaytest dispatches to responsive playtest server and confirms edit state stopped', async () => {
+    const { bridge, sendRequest, tools } = createTools();
+    bridge.registerInstance('edit-1', 'edit', {
+      variant: 'main',
+      capabilities: ['core.write.v1'],
+      routes: ['/api/get-playtest-output'],
+    });
+    bridge.registerInstance('server-1', 'server', {
+      variant: 'main',
+      capabilities: ['core.write.v1', 'playtest.orchestration.v1'],
+      routes: ['/api/stop-playtest'],
+    });
+    sendRequest.mockImplementation(async (endpoint, _data, target) => {
+      if (endpoint === '/api/stop-playtest' && target === 'server') {
+        return { success: true, message: 'stopped on server' };
+      }
+      if (endpoint === '/api/get-playtest-output' && target === 'edit') {
+        return { isRunning: false, output: [], outputCount: 0 };
+      }
+      throw new Error(`unexpected request ${target}:${endpoint}`);
+    });
+
+    const result = readToolJson(await (tools as any).stopPlaytest({ confirmTimeoutMs: 50, pollIntervalMs: 1 }));
+
+    expect(sendRequest).toHaveBeenNthCalledWith(1, '/api/stop-playtest', {}, 'server');
+    expect(result).toMatchObject({
+      success: true,
+      message: 'stopped on server',
+      stopConfirmed: true,
+      stopTarget: 'server',
+    });
+  });
+
+  test('stopPlaytest reports failure when a successful stop response is not confirmed', async () => {
+    const { bridge, sendRequest, tools } = createTools();
+    bridge.registerInstance('edit-1', 'edit', {
+      variant: 'main',
+      capabilities: ['core.write.v1'],
+      routes: ['/api/stop-playtest', '/api/get-playtest-output'],
+    });
+    sendRequest.mockImplementation(async (endpoint) => {
+      if (endpoint === '/api/stop-playtest') {
+        return { success: true, message: 'Playtest stop signal sent.' };
+      }
+      if (endpoint === '/api/get-playtest-output') {
+        return { isRunning: true, output: [], outputCount: 0 };
+      }
+      throw new Error(`unexpected request ${endpoint}`);
+    });
+
+    const result = readToolJson(await (tools as any).stopPlaytest({ confirmTimeoutMs: 5, pollIntervalMs: 1 }));
+
+    expect(result).toMatchObject({
+      success: false,
+      stopConfirmed: false,
+      stopTarget: 'edit',
+    });
+    expect(result.error).toMatch(/still running/i);
+  });
 });

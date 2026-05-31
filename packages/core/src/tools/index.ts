@@ -65,6 +65,11 @@ interface PlaytestTargetWaitResult {
   elapsedSeconds: number;
 }
 
+interface StopPlaytestOptions {
+  confirmTimeoutMs?: number;
+  pollIntervalMs?: number;
+}
+
 export class RobloxStudioTools {
   private client: StudioHttpClient;
   private bridge: BridgeService;
@@ -799,13 +804,83 @@ export class RobloxStudioTools {
     };
   }
 
-  async stopPlaytest() {
-    const response = await this.client.request('/api/stop-playtest', {});
+  private async confirmPlaytestStopped(timeoutMs: number, pollIntervalMs: number) {
+    const start = Date.now();
+    let lastState: any;
+    let lastError: string | undefined;
+
+    while (true) {
+      try {
+        lastState = await this.client.request('/api/get-playtest-output', {}, 'edit');
+        if (!lastState || lastState.isRunning !== true) {
+          return {
+            confirmed: true,
+            elapsedMs: Date.now() - start,
+            state: lastState,
+          };
+        }
+      } catch (error: any) {
+        lastError = error?.message ?? String(error);
+      }
+
+      const elapsedMs = Date.now() - start;
+      if (elapsedMs >= timeoutMs) {
+        return {
+          confirmed: false,
+          elapsedMs,
+          state: lastState,
+          error: lastError,
+        };
+      }
+
+      await delay(Math.min(pollIntervalMs, timeoutMs - elapsedMs));
+    }
+  }
+
+  async stopPlaytest(options: StopPlaytestOptions = {}) {
+    const serverTargets = this.getResponsivePlaytestTargets(['server']);
+    const stopTarget = serverTargets.length > 0 ? 'server' : 'edit';
+    const response = await this.client.request('/api/stop-playtest', {}, stopTarget);
+    const result = response && typeof response === 'object' && !Array.isArray(response)
+      ? { ...response }
+      : { response };
+
+    result.stopTarget = stopTarget;
+
+    if (typeof result.error === 'string' || result.success === false) {
+      result.stopConfirmed = false;
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(result)
+          }
+        ]
+      };
+    }
+
+    const timeoutMs = Math.max(0, options.confirmTimeoutMs ?? 5000);
+    const pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 100);
+    const confirmation = await this.confirmPlaytestStopped(timeoutMs, pollIntervalMs);
+
+    if (confirmation.confirmed) {
+      result.stopConfirmed = true;
+      result.confirmElapsedMs = confirmation.elapsedMs;
+    } else {
+      result.success = false;
+      result.stopConfirmed = false;
+      result.confirmElapsedMs = confirmation.elapsedMs;
+      result.playtestState = confirmation.state;
+      result.error = confirmation.error
+        ? `stop_playtest could not confirm that the playtest stopped after ${timeoutMs}ms: ${confirmation.error}`
+        : `stop_playtest returned a successful response but the playtest is still running after ${timeoutMs}ms`;
+    }
+
     return {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(response)
+          text: JSON.stringify(result)
         }
       ]
     };

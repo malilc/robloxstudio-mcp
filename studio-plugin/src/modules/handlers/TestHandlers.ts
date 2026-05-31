@@ -1,4 +1,5 @@
 import { HttpService, LogService } from "@rbxts/services";
+import State from "../State";
 
 const StudioTestService = game.GetService("StudioTestService");
 const ServerScriptService = game.GetService("ServerScriptService");
@@ -22,15 +23,181 @@ let testError: string | undefined;
 let stopListenerScript: Script | undefined;
 let navResultCallback: ((json: string) => void) | undefined;
 
-function buildCommandListenerSource(): string {
+function getActiveServerUrl(): string {
+	for (const conn of State.getConnections()) {
+		if (conn.isActive) return conn.serverUrl;
+	}
+	return State.getActiveConnection().serverUrl;
+}
+
+function buildCommandListenerSource(serverUrl: string): string {
 	return `local LogService = game:GetService("LogService")
 local StudioTestService = game:GetService("StudioTestService")
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
+local SERVER_URL = "${serverUrl}"
+local INSTANCE_ID = HttpService:GenerateGUID(false)
 local NAV_SIG = "${NAV_SIGNAL}"
 local NAV_RES = "${NAV_RESULT}"
+local outputBuffer = {}
+local routes = {
+	"/api/stop-playtest",
+	"/api/get-playtest-output",
+	"/api/get-playtest-targets",
+	"/api/character-navigation",
+}
+
+local function encode(value)
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(value)
+	end)
+	if ok then return encoded end
+	return "{}"
+end
+
+local function requestAsync(method, path, body)
+	local request = {
+		Url = SERVER_URL .. path,
+		Method = method,
+		Headers = { ["Content-Type"] = "application/json" },
+	}
+	if body ~= nil then
+		request.Body = encode(body)
+	end
+	return pcall(function()
+		return HttpService:RequestAsync(request)
+	end)
+end
+
+local function postReady()
+	requestAsync("POST", "/ready", {
+		instanceId = INSTANCE_ID,
+		role = "server",
+		pluginVersion = "__VERSION__",
+		protocolVersion = 1,
+		variant = "main",
+		readOnly = false,
+		capabilities = { "core.write.v1", "playtest.orchestration.v1" },
+		routes = routes,
+	})
+end
+
+local function postResponse(requestId, response)
+	requestAsync("POST", "/response", {
+		requestId = requestId,
+		response = response,
+	})
+end
+
+local function appendOutput(msg, messageType)
+	table.insert(outputBuffer, {
+		message = tostring(msg),
+		messageType = messageType and messageType.Name or "MessageOutput",
+		timestamp = os.clock(),
+	})
+	while #outputBuffer > 200 do
+		table.remove(outputBuffer, 1)
+	end
+end
+
+local function resolveTarget(d)
+	if d.instancePath then
+		local parts = string.split(d.instancePath, ".")
+		local cur = game
+		for i = 2, #parts do
+			cur = cur:FindFirstChild(parts[i])
+			if not cur then
+				return nil, "instance_not_found"
+			end
+		end
+		if cur:IsA("BasePart") then return cur.Position end
+		if cur:IsA("Model") and cur.PrimaryPart then return cur.PrimaryPart.Position end
+		return cur:GetPivot().Position
+	end
+	return Vector3.new(d.x or 0, d.y or 0, d.z or 0)
+end
+
+local function navigate(d)
+	local ps = Players:GetPlayers()
+	if #ps == 0 then
+		return { success = false, error = "no_players" }
+	end
+	local char = ps[1].Character or ps[1].CharacterAdded:Wait()
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root then
+		return { success = false, error = "no_humanoid" }
+	end
+	local target, targetErr = resolveTarget(d)
+	if not target then
+		return { success = false, error = targetErr }
+	end
+	local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = true })
+	local pok = pcall(function()
+		path:ComputeAsync(root.Position, target)
+	end)
+	local method = "direct"
+	if pok and path.Status == Enum.PathStatus.Success then
+		method = "pathfinding"
+		for _, wp in ipairs(path:GetWaypoints()) do
+			hum:MoveTo(wp.Position)
+			if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+			hum.MoveToFinished:Wait()
+		end
+	else
+		hum:MoveTo(target)
+		hum.MoveToFinished:Wait()
+	end
+	local fp = root.Position
+	return { success = true, method = method, position = { fp.X, fp.Y, fp.Z } }
+end
+
+local function handleRequest(requestId, request)
+	local endpoint = request.endpoint
+	local data = request.data or {}
+	if endpoint == "/api/stop-playtest" then
+		postResponse(requestId, {
+			success = true,
+			output = outputBuffer,
+			outputCount = #outputBuffer,
+			message = "Playtest stop requested on server target.",
+		})
+		task.defer(function()
+			pcall(function()
+				StudioTestService:EndTest("stopped_by_mcp")
+			end)
+		end)
+	elseif endpoint == "/api/get-playtest-output" then
+		postResponse(requestId, {
+			success = true,
+			isRunning = true,
+			output = outputBuffer,
+			outputCount = #outputBuffer,
+		})
+	elseif endpoint == "/api/get-playtest-targets" then
+		postResponse(requestId, {
+			success = true,
+			role = "server",
+			isRunning = true,
+			outputCount = #outputBuffer,
+		})
+	elseif endpoint == "/api/character-navigation" then
+		if data.waitForCompletion == false then
+			task.spawn(function()
+				navigate(data)
+			end)
+			postResponse(requestId, { success = true, message = "Navigation command sent" })
+		else
+			postResponse(requestId, navigate(data))
+		end
+	else
+		postResponse(requestId, { error = "Unknown endpoint: " .. tostring(endpoint) })
+	end
+end
+
 LogService.MessageOut:Connect(function(msg)
+	appendOutput(msg, nil)
 	if msg == "${STOP_SIGNAL}" then
 		pcall(function() StudioTestService:EndTest("stopped_by_mcp") end)
 	elseif string.sub(msg, 1, #NAV_SIG + 1) == NAV_SIG .. ":" then
@@ -88,6 +255,22 @@ LogService.MessageOut:Connect(function(msg)
 			print(NAV_RES .. ':{"success":true,"method":"' .. method .. '","position":[' .. fp.X .. ',' .. fp.Y .. ',' .. fp.Z .. ']}')
 		end)
 	end
+end)
+
+task.spawn(function()
+	postReady()
+	while true do
+		local ok, result = requestAsync("GET", "/poll?instanceId=" .. INSTANCE_ID, nil)
+		if ok and result and result.Success and result.Body and result.Body ~= "" then
+			local decodedOk, decoded = pcall(function()
+				return HttpService:JSONDecode(result.Body)
+			end)
+			if decodedOk and decoded and decoded.request and decoded.requestId then
+				handleRequest(decoded.requestId, decoded.request)
+			end
+		end
+		task.wait(0.2)
+	end
 end)`;
 }
 
@@ -96,7 +279,7 @@ function injectStopListener() {
 	listener.Name = "__MCP_CommandListener";
 	listener.Parent = ServerScriptService;
 
-	const source = buildCommandListenerSource();
+	const source = buildCommandListenerSource(getActiveServerUrl());
 	const [seOk] = pcall(() => {
 		ScriptEditorService.UpdateSourceAsync(listener, () => source);
 	});

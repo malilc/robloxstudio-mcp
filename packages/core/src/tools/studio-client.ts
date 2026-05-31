@@ -29,7 +29,7 @@ export class StudioHttpClient {
 
     const required = requiredCapabilitiesForEndpoint(endpoint);
     const selection = isLocalBridge
-      ? this.bridge.selectInstanceForRequest(target, required)
+      ? this.bridge.selectInstanceForRequest(target, required, endpoint)
       : {};
     if (selection.error) throw new Error(selection.error);
 

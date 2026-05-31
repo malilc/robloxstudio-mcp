@@ -99,6 +99,22 @@ describe('StudioHttpClient.request', () => {
     await expect(client.request('/api/create-animation', {}, 'edit')).rejects.toThrow(/does not support route/);
   });
 
+  test('declared route mismatch fails before queueing request', async () => {
+    bridge.registerInstance('server-1', 'server', {
+      variant: 'main',
+      protocolVersion: 1,
+      capabilities: ['core.write.v1'],
+      routes: ['/api/stop-playtest'],
+      readOnly: false,
+    });
+    const sendRequest = jest.spyOn(bridge, 'sendRequest').mockResolvedValue({ success: true });
+
+    await expect(client.request('/api/create-object', { className: 'Part', parent: 'game.Workspace' }, 'server'))
+      .rejects.toThrow(/does not support route "\/api\/create-object"/);
+    expect(sendRequest).not.toHaveBeenCalled();
+    expect(bridge.getPendingRequestCount()).toBe(0);
+  });
+
   test('duplicate capable main plugins fail write requests before queueing', async () => {
     bridge.registerInstance('main-1', 'edit', {
       variant: 'main',

@@ -94,19 +94,32 @@ export class BridgeService {
     return this.pendingRequests.size;
   }
 
-  selectInstanceForRequest(target: string, requiredCapabilities: string[] = []): DispatchSelection {
+  selectInstanceForRequest(target: string, requiredCapabilities: string[] = [], endpoint?: string): DispatchSelection {
     const candidates = this.getInstances().filter(i => i.role === target);
     if (candidates.length === 0) return { error: `No connected plugin target: ${target}` };
 
     const responsive = candidates.filter(i => Date.now() - i.lastActivity < 5000);
     if (responsive.length === 0) return { error: `Studio plugin target "${target}" became unresponsive` };
 
-    const capable = requiredCapabilities.length === 0
+    let capable = requiredCapabilities.length === 0
       ? responsive
       : responsive.filter(i => requiredCapabilities.every(cap => (i.capabilities ?? []).includes(cap)));
 
     if (capable.length === 0) {
       return { error: `Studio plugin target "${target}" does not support ${requiredCapabilities.join(', ')}` };
+    }
+
+    if (endpoint) {
+      const routeCapable = capable.filter(i => {
+        const routes = i.routes ?? [];
+        return routes.length === 0 || routes.includes(endpoint);
+      });
+
+      if (routeCapable.length === 0) {
+        return { error: `Studio plugin target "${target}" does not support route "${endpoint}". Restart Studio and install the latest MCP plugin artifact.` };
+      }
+
+      capable = routeCapable;
     }
 
     const main = capable.filter(i => (i.variant ?? 'legacy') === 'main' && i.readOnly !== true);

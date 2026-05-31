@@ -355,7 +355,7 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
     try {
       const dispatchTarget = target || 'edit';
       const required = requiredCapabilitiesForEndpoint(endpoint);
-      const selection = bridge.selectInstanceForRequest(dispatchTarget, required);
+      const selection = bridge.selectInstanceForRequest(dispatchTarget, required, endpoint);
       if (selection.error) {
         res.status(500).json({ error: selection.error });
         return;
